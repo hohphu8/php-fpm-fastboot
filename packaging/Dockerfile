@@ -3,7 +3,7 @@ FROM ubuntu:24.04 AS builder
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    autoconf bison build-essential ca-certificates clang curl git pkg-config re2c \
+    autoconf bison build-essential ca-certificates clang curl pkg-config re2c xz-utils \
     libcurl4-openssl-dev libfreetype6-dev libicu-dev libjpeg-turbo8-dev libonig-dev \
     libpng-dev libsodium-dev libsqlite3-dev libssl-dev libwebp-dev libxml2-dev libzip-dev zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
@@ -11,10 +11,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /build
 COPY patches/php84/unified_stack.patch /build/unified_stack.patch
 
-RUN git clone --depth 1 --branch php-8.4.28 https://github.com/php/php-src.git php-src \
+RUN curl -fsSL https://www.php.net/distributions/php-8.4.28.tar.xz -o php.tar.xz \
+    && tar -xf php.tar.xz \
+    && mv php-8.4.28 php-src \
     && cd php-src \
     && patch -p1 < /build/unified_stack.patch \
-    && ./buildconf --force \
     && CC=clang CFLAGS="-O2 -g -fno-omit-frame-pointer" ./configure \
         --prefix=/opt/php84-unified-v5 \
         --with-config-file-path=/etc/php84-unified-v5 \

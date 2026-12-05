@@ -1,0 +1,20 @@
+{
+  "asan": true,
+  "snapshot": true,
+  "passed": 12,
+  "total": 12,
+  "gates": {
+    "pdo_user_var": true,
+    "pdo_temp_table": true,
+    "pdo_sql_mode": true,
+    "pdo_uncommitted_tx": true,
+    "pdo_unread_discard": true,
+    "pdo_kill_reconnect": true,
+    "mysqli_user_var": true,
+    "mysqli_temp_table": true,
+    "mysqli_sql_mode": true,
+    "mysqli_uncommitted_tx": true,
+    "mysqli_unread_discard": true,
+    "mysqli_kill_reconnect": true
+  }
+}

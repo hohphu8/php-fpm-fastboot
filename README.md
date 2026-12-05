@@ -87,8 +87,10 @@ Raw JSON: [`results/latest/post_hardening_bench.json`](results/latest/post_harde
 - **Differential Stock-vs-Snapshot PHPT** ([`verification/verify_diff_phpt_snapshot.py`](verification/verify_diff_phpt_snapshot.py)): **216/216 STRICT PASS** under ASan+UBSan+`ZEND_DEBUG` (`0` failures, `clean_verified_on_snapshot=2`, constant worker PID; [`diff_phpt_asan.json`](results/latest/diff_phpt_asan.json)).
 - **Native Heap & FD Leak Soak** ([`verification/verify_native_leak_soak.py`](verification/verify_native_leak_soak.py)): 2,500 requests on a single worker with forced handle reuse, `fopen()` inside `__destruct()`, PDO, DOM, Fiber, WeakMap, and curl: **`+0 KiB RssAnon` (`+0.0 B/req`), `+0 FD`** ([`soak_release.json`](results/latest/soak_release.json)).
 - **Official PHPT Suites (`opcache.autobind=1`)**: PHP 8.4.28: **2,015/2,015 PASS**; PHP 8.7-dev: **2,195/2,195 Release PASS** and **1,133/1,133 ASan+UBSan PASS** (`0` failed).
+- **Persistent DB Reset Verification** ([`verification/verify_persistent_db.py`](verification/verify_persistent_db.py)): **12/12 PASS** against real MariaDB 11.4 across Release and ASan+UBSan+`ZEND_DEBUG` with and without Snapshot ([`persistent_db_asan.json`](results/latest/persistent_db_asan.json)), covering `@user_vars`, `TEMPORARY TABLE`, `SESSION sql_mode`, uncommitted transaction rollback, dirty unbuffered unread discard, and server-side `KILL` transparent reconnect for both `pdo_mysql` and `mysqli`.
+- **Native Upstream-Style `.phpt` Suites** (`tests/phpt/{opcache,pdo_mysql,mysqli}/`): 9 standalone `.phpt` tests runnable via `run-tests.php` (**9/9 PASS** on Release and ASan+UBSan+`ZEND_DEBUG`).
 - **9-Ecosystem Compatibility Matrix** ([`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md), [`results/latest/compat_matrix.json`](results/latest/compat_matrix.json)): Tested Laravel 12, Symfony 7.4, WordPress 7.1.5, Custom PSR-4, Slim 4.16.1, CakePHP 5.4.5, CodeIgniter 4.7.6, Yii 2.0.55, and Drupal 11.4.14 under Release and ASan+UBSan (`0` sanitizer errors across all 9; 8/9 full Snapshot pass; automatic safe fallback on Drupal 11 custom stream wrappers and CodeIgniter 4's stateful autoloader).
-- **CI Automation**: [`.github/workflows/ci.yml`](.github/workflows/ci.yml) verifies patch hygiene, NTS build + PHPT + gates + differential PHPT, and ZTS build on every push.
+- **CI & Release Automation**: [`.github/workflows/ci.yml`](.github/workflows/ci.yml) verifies patch hygiene, NTS build + official/native PHPT + gates + differential PHPT, ZTS build, and real MariaDB 11.4 persistent DB reset tests on every push; [`.github/workflows/release.yml`](.github/workflows/release.yml) builds Ubuntu 24.04 `.deb` packages (`SHA256SUMS`) and multi-stage Docker images on `v*` tags or manual dispatch.
 
 ## Documentation & Layout
 
@@ -96,6 +98,7 @@ Raw JSON: [`results/latest/post_hardening_bench.json`](results/latest/post_harde
 - [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md): 9-ecosystem compatibility boundary report.
 - [`docs/MAINTENANCE.md`](docs/MAINTENANCE.md): Upstream PHP security rebase workflow, versioning, rollback steps, and passive telemetry setup.
 - `patches/php84/`, `patches/php87/`: Active zero-hardcode patches (`patches/archive/` holds older iterations).
-- `verification/`: Active test, soak, compatibility, and benchmark scripts.
+- `tests/phpt/`: Native `php-src`-compatible `.phpt` test suites for `opcache`, `pdo_mysql`, and `mysqli`.
+- `verification/`: Active test, soak, compatibility, persistent DB, and benchmark scripts.
 - `packaging/`: Debian `.deb` builder, `Dockerfile`, systemd unit, external boot/entry templates, passive telemetry collector, and upstream rebase helper.
 - `results/latest/`: Current JSON verification and benchmark artifacts (`results/archive/` and `docs/archive/` preserve earlier experimental logs).

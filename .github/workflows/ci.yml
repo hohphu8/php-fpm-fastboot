@@ -72,6 +72,12 @@ jobs:
             -p "$PWD/inst-unified/bin/php" \
             -d zend_extension=opcache.so -d opcache.enable_cli=1 -d opcache.autobind=1 -d opcache.memory_consumption=128 \
             php-unified/ext/opcache/tests php-unified/ext/spl/tests php-unified/ext/standard/tests/dir
+      - name: Run Native php-fpm-fastboot OPcache Auto-Bind PHPT Suite
+        run: |
+          ./inst-unified/bin/php php-unified/run-tests.php -q --show-diff \
+            -p "$PWD/inst-unified/bin/php" \
+            -d zend_extension=opcache.so \
+            tests/phpt/opcache
       - name: Run Soundness & Snapshot Lifecycle Gates
         run: |
           python3 verification/verify_gates.py \
@@ -109,3 +115,58 @@ jobs:
           make -j"$(nproc)" install
           ../inst-zts/bin/php -v
           ../inst-zts/bin/php -d zend_extension=opcache.so -d opcache.enable_cli=1 -d opcache.autobind=1 -r 'echo "ZTS_SAFE_OK\n";'
+
+  test-persistent-db-mariadb:
+    runs-on: ubuntu-24.04
+    needs: patch-hygiene-audit
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: fastboot_ci_pass
+          MARIADB_DATABASE: fastboot_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+    env:
+      FASTBOOT_DB_HOST: "127.0.0.1"
+      FASTBOOT_DB_PORT: "3306"
+      FASTBOOT_DB_USER: "root"
+      FASTBOOT_DB_PASS: "fastboot_ci_pass"
+      FASTBOOT_DB_NAME: "fastboot_test"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            autoconf bison build-essential clang curl pkg-config re2c \
+            libxml2-dev libsqlite3-dev libssl-dev zlib1g-dev
+      - name: Download PHP ${{ env.PHP_VERSION }}, apply Unified patch & compile
+        run: |
+          curl -fsSL "https://www.php.net/distributions/php-${PHP_VERSION}.tar.xz" -o php.tar.xz
+          tar -xf php.tar.xz
+          mv "php-${PHP_VERSION}" php-unified
+          patch -d php-unified -p1 -i "$PWD/patches/php84/unified_stack.patch"
+          cd php-unified
+          CC=clang ./configure --prefix="$PWD/../inst-unified" \
+            --enable-fpm --enable-opcache --with-openssl --with-zlib \
+            --with-pdo-mysql=mysqlnd --with-mysqli=mysqlnd \
+            --with-sqlite3 --with-pdo-sqlite
+          make -j"$(nproc)" install
+      - name: Run 12-Gate Persistent DB Verification (PDO + mysqli, Snapshot OFF and ON)
+        run: |
+          python3 verification/verify_persistent_db.py \
+            --fpm "$PWD/inst-unified/sbin/php-fpm"
+          python3 verification/verify_persistent_db.py \
+            --fpm "$PWD/inst-unified/sbin/php-fpm" \
+            --snapshot
+      - name: Run Native Persistent DB PHPT Suites (pdo_mysql + mysqli)
+        run: |
+          ./inst-unified/bin/php php-unified/run-tests.php -q --show-diff \
+            -p "$PWD/inst-unified/bin/php" \
+            tests/phpt/pdo_mysql tests/phpt/mysqli
