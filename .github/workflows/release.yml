@@ -130,7 +130,7 @@ jobs:
           Architecture: amd64
           Installed-Size: ${SIZE_KIB}
           Depends: libc6, libcurl4t64, libfreetype6, libicu74, libjpeg-turbo8, libonig5, libpng16-16t64, libsodium23, libsqlite3-0, libssl3t64, libwebp7, libxml2, libzip4t64, zlib1g
-          Maintainer: php-fpm-fastboot <noreply@github.com>
+          Maintainer: Ho Hoang Phu <hohoangphu@slatepx.com>
           Description: PHP 8.4.28 Fastboot Runtime (Auto-Bind + Snapshot + Safe Persistent DB)
            Side-by-side PHP 8.4.28 runtime installed under /opt/php84-unified-v5 with
            speculative autoload binding (opcache.autobind), pre-booted engine snapshots
@@ -205,7 +205,22 @@ jobs:
           context: .
           file: packaging/Dockerfile
           push: ${{ startsWith(github.ref, 'refs/tags/v') }}
-          tags: ${{ steps.meta.outputs.tags }}
+          load: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+          tags: ${{ startsWith(github.ref, 'refs/tags/v') && steps.meta.outputs.tags || 'php-fpm-fastboot:ci-test' }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Smoke-test built Docker image (CLI directives + FPM config test)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          docker run --rm php-fpm-fastboot:ci-test \
+            /opt/php84-unified-v5/sbin/php-fpm -t --fpm-config /etc/php84-unified-v5/php-fpm.conf -c /etc/php84-unified-v5/php.ini
+          docker run --rm php-fpm-fastboot:ci-test \
+            php84-unified -c /etc/php84-unified-v5/php.ini -d opcache.enable_cli=1 -r '
+              $d = opcache_get_configuration()["directives"];
+              assert($d["opcache.autobind"] === true);
+              assert(ini_get("pdo_mysql.persistent_reset") === "1");
+              assert(ini_get("mysqli.persistent_reset") === "1");
+              echo "DOCKER_SMOKE_OK\n";
+            '

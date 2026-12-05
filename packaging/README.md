@@ -23,10 +23,43 @@ sudo dpkg -i php84-unified-v5_8.4.28-1_amd64.deb
 php84-unified-ctl config
 ```
 
-## Option 2: Docker Image
+## Option 2: Docker Image (Out-of-the-Box FPM on Port 9000)
+
+The Docker image bundles `/etc/php84-unified-v5/php.ini` and `/etc/php84-unified-v5/php-fpm.conf` listening on `0.0.0.0:9000` with `opcache.autobind=1`, `pdo_mysql.persistent_reset=1`, and `mysqli.persistent_reset=1` enabled by default.
 
 ```bash
-docker build -f packaging/Dockerfile -t php84-unified-v5:8.4.28 .
+# 1. Build image locally
+docker build -f packaging/Dockerfile -t php-fpm-fastboot:8.4.28 .
+
+# 2. Verify runtime version, FPM config, and fastboot directives
+docker run --rm php-fpm-fastboot:8.4.28 \
+  /opt/php84-unified-v5/sbin/php-fpm -t \
+  --fpm-config /etc/php84-unified-v5/php-fpm.conf \
+  -c /etc/php84-unified-v5/php.ini
+
+docker run --rm php-fpm-fastboot:8.4.28 \
+  php84-unified -c /etc/php84-unified-v5/php.ini -d opcache.enable_cli=1 -r '
+    var_dump(
+      opcache_get_configuration()["directives"]["opcache.autobind"],
+      ini_get("pdo_mysql.persistent_reset"),
+      ini_get("mysqli.persistent_reset")
+    );
+  '
+
+# 3. Run PHP-FPM on port 9000 (Mode A: Auto-Bind + Persistent DB Reset, zero app edits)
+docker run -d --name fastboot-fpm -p 9000:9000 \
+  -v /path/to/app:/var/www/html \
+  php-fpm-fastboot:8.4.28
+
+# 4. Optional Mode B (+ Snapshot): mount boot.php and enable opcache.snapshot_boot
+docker run -d --name fastboot-snap -p 9000:9000 \
+  -v /path/to/app:/var/www/html \
+  -v /path/to/boot.php:/etc/php84-unified-v5/apps/boot.php:ro \
+  php-fpm-fastboot:8.4.28 \
+  /opt/php84-unified-v5/sbin/php-fpm --nodaemonize \
+  --fpm-config /etc/php84-unified-v5/php-fpm.conf \
+  -c /etc/php84-unified-v5/php.ini \
+  -d opcache.snapshot_boot=/etc/php84-unified-v5/apps/boot.php
 ```
 
 ---

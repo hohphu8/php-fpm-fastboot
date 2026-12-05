@@ -325,7 +325,7 @@ Section: php
 Priority: optional
 Architecture: amd64
 Installed-Size: {size_kib}
-Maintainer: php-auto-bind <research@localhost>
+Maintainer: Ho Hoang Phu <hohoangphu@slatepx.com>
 Description: PHP 8.4.28 Unified v5 Runtime (Auto-Bind v5 + Snapshot v2+ + Safe Persistent PDO/mysqli)
  Drop-in side-by-side PHP 8.4.28 runtime installed under /opt/php84-unified-v5 with
  zero-hardcode Auto-Bind v5, Multi-Chunk Engine-Level Pre-Booted Request Snapshot v2+,

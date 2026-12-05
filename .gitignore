@@ -6,6 +6,7 @@ build/
 *.a
 *.tar.gz
 php-fpm*
+!packaging/docker/php-fpm.conf
 php-cli*
 
 # Dependencies & caches

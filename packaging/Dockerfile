@@ -43,8 +43,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY --from=builder /opt/php84-unified-v5 /opt/php84-unified-v5
 COPY packaging/templates /etc/php84-unified-v5/templates
-RUN mkdir -p /etc/php84-unified-v5/conf.d /etc/php84-unified-v5/pools /etc/php84-unified-v5/apps \
+COPY packaging/docker/php.ini /etc/php84-unified-v5/php.ini
+COPY packaging/docker/php-fpm.conf /etc/php84-unified-v5/php-fpm.conf
+RUN mkdir -p /etc/php84-unified-v5/conf.d /etc/php84-unified-v5/pools /etc/php84-unified-v5/apps /var/www/html \
     && ln -s /opt/php84-unified-v5/bin/php /usr/local/bin/php84-unified
 
+WORKDIR /var/www/html
 EXPOSE 9000
-CMD ["/opt/php84-unified-v5/sbin/php-fpm", "--nodaemonize", "-c", "/etc/php84-unified-v5/php.ini"]
+CMD ["/opt/php84-unified-v5/sbin/php-fpm", "--nodaemonize", "--fpm-config", "/etc/php84-unified-v5/php-fpm.conf", "-c", "/etc/php84-unified-v5/php.ini"]
