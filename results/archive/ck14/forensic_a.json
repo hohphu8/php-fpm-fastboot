@@ -1,0 +1,1161 @@
+{
+  "syscalls": {
+    "orders": {
+      "ts1": {
+        "counts": {
+          "fcntl": 8,
+          "access": 169,
+          "mprotect": 4
+        },
+        "access_ok": 133,
+        "access_enoent": 36,
+        "stat_ok": 0,
+        "stat_enoent": 0,
+        "sample_access_ok": [
+          "/home/hohphu/shape-research/workloads/laravel/vendor/fakerphp/faker/src/Faker/Factory.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Database/Eloquent/Model.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Database/Eloquent/Concerns/HasAttributes.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Database/Eloquent/Concerns/HasEvents.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Database/Eloquent/Concerns/HasGlobalScopes.php"
+        ],
+        "sample_access_enoent": [
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Macroable/Traits/ForwardsCalls.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Collections/Traits/ForwardsCalls.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Conditionable/Traits/ForwardsCalls.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Macroable/Traits/ReflectsClosures.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Collections/Traits/ReflectsClosures.php"
+        ],
+        "sample_stat": [],
+        "sample_open": []
+      },
+      "ts0": {
+        "counts": {
+          "fcntl": 8,
+          "access": 169,
+          "mprotect": 4
+        },
+        "access_ok": 133,
+        "access_enoent": 36,
+        "stat_ok": 0,
+        "stat_enoent": 0,
+        "sample_access_ok": [
+          "/home/hohphu/shape-research/workloads/laravel/vendor/fakerphp/faker/src/Faker/Factory.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Database/Eloquent/Model.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Database/Eloquent/Concerns/HasAttributes.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Database/Eloquent/Concerns/HasEvents.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Database/Eloquent/Concerns/HasGlobalScopes.php"
+        ],
+        "sample_access_enoent": [
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Macroable/Traits/ForwardsCalls.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Collections/Traits/ForwardsCalls.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Conditionable/Traits/ForwardsCalls.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Macroable/Traits/ReflectsClosures.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Collections/Traits/ReflectsClosures.php"
+        ],
+        "sample_stat": [],
+        "sample_open": []
+      }
+    },
+    "orders-summary": {
+      "ts1": {
+        "counts": {
+          "fcntl": 4,
+          "access": 95
+        },
+        "access_ok": 74,
+        "access_enoent": 21,
+        "stat_ok": 0,
+        "stat_enoent": 0,
+        "sample_access_ok": [
+          "/home/hohphu/shape-research/workloads/laravel/vendor/fakerphp/faker/src/Faker/Factory.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Container/Container.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Contracts/Container/Container.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/psr/container/src/ContainerInterface.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Routing/Router.php"
+        ],
+        "sample_access_enoent": [
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Macroable/Traits/Tappable.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Collections/Traits/Tappable.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Conditionable/Traits/Tappable.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Macroable/Traits/ReflectsClosures.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Collections/Traits/ReflectsClosures.php"
+        ],
+        "sample_stat": [],
+        "sample_open": []
+      },
+      "ts0": {
+        "counts": {
+          "fcntl": 4,
+          "access": 95
+        },
+        "access_ok": 74,
+        "access_enoent": 21,
+        "stat_ok": 0,
+        "stat_enoent": 0,
+        "sample_access_ok": [
+          "/home/hohphu/shape-research/workloads/laravel/vendor/fakerphp/faker/src/Faker/Factory.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Container/Container.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Contracts/Container/Container.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/psr/container/src/ContainerInterface.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Routing/Router.php"
+        ],
+        "sample_access_enoent": [
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Macroable/Traits/Tappable.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Collections/Traits/Tappable.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Conditionable/Traits/Tappable.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Macroable/Traits/ReflectsClosures.php",
+          "/home/hohphu/shape-research/workloads/laravel/vendor/laravel/framework/src/Illuminate/Collections/Traits/ReflectsClosures.php"
+        ],
+        "sample_stat": [],
+        "sample_open": []
+      }
+    },
+    "symfony": {
+      "ts1": {
+        "counts": {
+          "fcntl": 14,
+          "access": 145,
+          "newfstatat": 16,
+          "mprotect": 2,
+          "openat": 1
+        },
+        "access_ok": 145,
+        "access_enoent": 0,
+        "stat_ok": 11,
+        "stat_enoent": 5,
+        "sample_access_ok": [
+          "/home/hohphu/shape-research/ck14/workloads/symfony/vendor/composer/../symfony/http-kernel/Kernel.php",
+          "/home/hohphu/shape-research/ck14/workloads/symfony/vendor/composer/../symfony/config/ConfigCache.php",
+          "/home/hohphu/shape-research/ck14/workloads/symfony/vendor/composer/../symfony/config/ResourceCheckerConfigCache.php",
+          "/home/hohphu/shape-research/ck14/workloads/symfony/vendor/composer/../symfony/config/ConfigCacheInterface.php",
+          "/home/hohphu/shape-research/ck14/workloads/symfony/vendor/composer/../symfony/http-kernel/KernelInterface.php"
+        ],
+        "sample_access_enoent": [],
+        "sample_stat": [
+          [
+            "/home/hohphu/shape-research/ck14/workloads/symfony/var/cache/prod/CatalogKernelProdContainer.php",
+            0
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/workloads/symfony/config/secrets/prod/prod.list.php",
+            -1
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/workloads/symfony/var/cache/prod/url_matching_routes.php",
+            0
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/workloads/symfony/catalog.sqlite",
+            0
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/workloads/symfony/catalog.sqlite",
+            0
+          ]
+        ],
+        "sample_open": [
+          [
+            "/home/hohphu/shape-research/ck14/workloads/symfony/catalog.sqlite",
+            6
+          ]
+        ]
+      },
+      "ts0": {
+        "counts": {
+          "fcntl": 14,
+          "access": 145,
+          "newfstatat": 16,
+          "mprotect": 2,
+          "openat": 1
+        },
+        "access_ok": 145,
+        "access_enoent": 0,
+        "stat_ok": 11,
+        "stat_enoent": 5,
+        "sample_access_ok": [
+          "/home/hohphu/shape-research/ck14/workloads/symfony/vendor/composer/../symfony/http-kernel/Kernel.php",
+          "/home/hohphu/shape-research/ck14/workloads/symfony/vendor/composer/../symfony/config/ConfigCache.php",
+          "/home/hohphu/shape-research/ck14/workloads/symfony/vendor/composer/../symfony/config/ResourceCheckerConfigCache.php",
+          "/home/hohphu/shape-research/ck14/workloads/symfony/vendor/composer/../symfony/config/ConfigCacheInterface.php",
+          "/home/hohphu/shape-research/ck14/workloads/symfony/vendor/composer/../symfony/http-kernel/KernelInterface.php"
+        ],
+        "sample_access_enoent": [],
+        "sample_stat": [
+          [
+            "/home/hohphu/shape-research/ck14/workloads/symfony/var/cache/prod/CatalogKernelProdContainer.php",
+            0
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/workloads/symfony/config/secrets/prod/prod.list.php",
+            -1
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/workloads/symfony/var/cache/prod/url_matching_routes.php",
+            0
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/workloads/symfony/catalog.sqlite",
+            0
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/workloads/symfony/catalog.sqlite",
+            0
+          ]
+        ],
+        "sample_open": [
+          [
+            "/home/hohphu/shape-research/ck14/workloads/symfony/catalog.sqlite",
+            6
+          ]
+        ]
+      }
+    },
+    "symfony-report": {
+      "ts1": {
+        "counts": {
+          "fcntl": 14,
+          "access": 138,
+          "newfstatat": 16,
+          "mprotect": 2,
+          "openat": 1
+        },
+        "access_ok": 138,
+        "access_enoent": 0,
+        "stat_ok": 11,
+        "stat_enoent": 5,
+        "sample_access_ok": [
+          "/home/hohphu/shape-research/ck14/workloads/symfony/vendor/composer/../symfony/http-kernel/Kernel.php",
+          "/home/hohphu/shape-research/ck14/workloads/symfony/vendor/composer/../symfony/config/ConfigCache.php",
+          "/home/hohphu/shape-research/ck14/workloads/symfony/vendor/composer/../symfony/config/ResourceCheckerConfigCache.php",
+          "/home/hohphu/shape-research/ck14/workloads/symfony/vendor/composer/../symfony/config/ConfigCacheInterface.php",
+          "/home/hohphu/shape-research/ck14/workloads/symfony/vendor/composer/../symfony/http-kernel/KernelInterface.php"
+        ],
+        "sample_access_enoent": [],
+        "sample_stat": [
+          [
+            "/home/hohphu/shape-research/ck14/workloads/../build/summary-cache/SummaryKernelProdContainer.php",
+            0
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/workloads/symfony/config/secrets/prod/prod.list.php",
+            -1
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/summary-cache/url_matching_routes.php",
+            0
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/workloads/symfony/catalog.sqlite",
+            0
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/workloads/symfony/catalog.sqlite",
+            0
+          ]
+        ],
+        "sample_open": [
+          [
+            "/home/hohphu/shape-research/ck14/workloads/symfony/catalog.sqlite",
+            6
+          ]
+        ]
+      },
+      "ts0": {
+        "counts": {
+          "fcntl": 14,
+          "access": 138,
+          "newfstatat": 16,
+          "mprotect": 2,
+          "openat": 1
+        },
+        "access_ok": 138,
+        "access_enoent": 0,
+        "stat_ok": 11,
+        "stat_enoent": 5,
+        "sample_access_ok": [
+          "/home/hohphu/shape-research/ck14/workloads/symfony/vendor/composer/../symfony/http-kernel/Kernel.php",
+          "/home/hohphu/shape-research/ck14/workloads/symfony/vendor/composer/../symfony/config/ConfigCache.php",
+          "/home/hohphu/shape-research/ck14/workloads/symfony/vendor/composer/../symfony/config/ResourceCheckerConfigCache.php",
+          "/home/hohphu/shape-research/ck14/workloads/symfony/vendor/composer/../symfony/config/ConfigCacheInterface.php",
+          "/home/hohphu/shape-research/ck14/workloads/symfony/vendor/composer/../symfony/http-kernel/KernelInterface.php"
+        ],
+        "sample_access_enoent": [],
+        "sample_stat": [
+          [
+            "/home/hohphu/shape-research/ck14/workloads/../build/summary-cache/SummaryKernelProdContainer.php",
+            0
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/workloads/symfony/config/secrets/prod/prod.list.php",
+            -1
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/summary-cache/url_matching_routes.php",
+            0
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/workloads/symfony/catalog.sqlite",
+            0
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/workloads/symfony/catalog.sqlite",
+            0
+          ]
+        ],
+        "sample_open": [
+          [
+            "/home/hohphu/shape-research/ck14/workloads/symfony/catalog.sqlite",
+            6
+          ]
+        ]
+      }
+    },
+    "wordpress": {
+      "ts1": {
+        "counts": {
+          "fcntl": 178,
+          "access": 157,
+          "newfstatat": 247,
+          "openat": 80,
+          "mprotect": 70
+        },
+        "access_ok": 138,
+        "access_enoent": 19,
+        "stat_ok": 187,
+        "stat_enoent": 60,
+        "sample_access_ok": [
+          "/home/hohphu/shape-research/ck14/build/site/wp-config.php",
+          "/home/hohphu/shape-research/ck14/build/site/wp-content/db.php",
+          "/home/hohphu/shape-research/ck14/build/site/wp-content/db.php",
+          "/home/hohphu/shape-research/ck14/build/site/wp-content/plugins/sqlite-database-integration/wp-includes/sqlite/db.php",
+          "/home/hohphu/shape-research/ck14/build/site/wp-includes/Requests/src/Requests.php"
+        ],
+        "sample_access_enoent": [
+          "/home/hohphu/shape-research/ck14/build/site/wp-content/fatal-error-handler.php",
+          "/home/hohphu/shape-research/ck14/build/site/.maintenance",
+          "/home/hohphu/shape-research/ck14/build/site/wp-content/languages",
+          "{SQLITE_IMPLEMENTATION_FOLDER_PATH}",
+          "/home/hohphu/shape-research/ck14/build/site/wp-content/plugins/query-monitor/classes/PHP.php"
+        ],
+        "sample_stat": [
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-includes/languages",
+            -1
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/database/.ht.sqlite",
+            0
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/database/.ht.sqlite",
+            0
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/database/.ht.sqlite",
+            0
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/database/.ht.sqlite-journal",
+            -1
+          ]
+        ],
+        "sample_open": [
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/database/.ht.sqlite",
+            6
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/languages/",
+            -1
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/languages/",
+            -1
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/themes/twentytwentyfive/style.css",
+            7
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-includes/block-i18n.json",
+            7
+          ]
+        ]
+      },
+      "ts0": {
+        "counts": {
+          "fcntl": 182,
+          "access": 157,
+          "newfstatat": 247,
+          "openat": 80,
+          "mprotect": 74
+        },
+        "access_ok": 138,
+        "access_enoent": 19,
+        "stat_ok": 187,
+        "stat_enoent": 60,
+        "sample_access_ok": [
+          "/home/hohphu/shape-research/ck14/build/site/wp-config.php",
+          "/home/hohphu/shape-research/ck14/build/site/wp-content/db.php",
+          "/home/hohphu/shape-research/ck14/build/site/wp-content/db.php",
+          "/home/hohphu/shape-research/ck14/build/site/wp-content/plugins/sqlite-database-integration/wp-includes/sqlite/db.php",
+          "/home/hohphu/shape-research/ck14/build/site/wp-includes/Requests/src/Requests.php"
+        ],
+        "sample_access_enoent": [
+          "/home/hohphu/shape-research/ck14/build/site/wp-content/fatal-error-handler.php",
+          "/home/hohphu/shape-research/ck14/build/site/.maintenance",
+          "/home/hohphu/shape-research/ck14/build/site/wp-content/languages",
+          "{SQLITE_IMPLEMENTATION_FOLDER_PATH}",
+          "/home/hohphu/shape-research/ck14/build/site/wp-content/plugins/query-monitor/classes/PHP.php"
+        ],
+        "sample_stat": [
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-includes/languages",
+            -1
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/database/.ht.sqlite",
+            0
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/database/.ht.sqlite",
+            0
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/database/.ht.sqlite",
+            0
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/database/.ht.sqlite-journal",
+            -1
+          ]
+        ],
+        "sample_open": [
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/database/.ht.sqlite",
+            6
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/languages/",
+            -1
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/languages/",
+            -1
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/themes/twentytwentyfive/style.css",
+            7
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-includes/block-i18n.json",
+            7
+          ]
+        ]
+      }
+    },
+    "wordpress-rest": {
+      "ts1": {
+        "counts": {
+          "fcntl": 168,
+          "access": 124,
+          "newfstatat": 59,
+          "openat": 11,
+          "mprotect": 112
+        },
+        "access_ok": 113,
+        "access_enoent": 11,
+        "stat_ok": 25,
+        "stat_enoent": 34,
+        "sample_access_ok": [
+          "/home/hohphu/shape-research/ck14/build/site/wp-config.php",
+          "/home/hohphu/shape-research/ck14/build/site/wp-content/db.php",
+          "/home/hohphu/shape-research/ck14/build/site/wp-content/db.php",
+          "/home/hohphu/shape-research/ck14/build/site/wp-content/plugins/sqlite-database-integration/wp-includes/sqlite/db.php",
+          "/home/hohphu/shape-research/ck14/build/site/wp-includes/Requests/src/Requests.php"
+        ],
+        "sample_access_enoent": [
+          "/home/hohphu/shape-research/ck14/build/site/wp-content/fatal-error-handler.php",
+          "/home/hohphu/shape-research/ck14/build/site/.maintenance",
+          "/home/hohphu/shape-research/ck14/build/site/wp-content/languages",
+          "{SQLITE_IMPLEMENTATION_FOLDER_PATH}",
+          "/home/hohphu/shape-research/ck14/build/site/wp-content/plugins/query-monitor/classes/PHP.php"
+        ],
+        "sample_stat": [
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-includes/languages",
+            -1
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/database/.ht.sqlite",
+            0
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/database/.ht.sqlite",
+            0
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/database/.ht.sqlite",
+            0
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/database/.ht.sqlite-journal",
+            -1
+          ]
+        ],
+        "sample_open": [
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/database/.ht.sqlite",
+            6
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/languages/",
+            -1
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/languages/",
+            -1
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/themes/twentytwentyfive/style.css",
+            7
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-includes/block-i18n.json",
+            7
+          ]
+        ]
+      },
+      "ts0": {
+        "counts": {
+          "fcntl": 168,
+          "access": 124,
+          "newfstatat": 59,
+          "openat": 11,
+          "mprotect": 112
+        },
+        "access_ok": 113,
+        "access_enoent": 11,
+        "stat_ok": 25,
+        "stat_enoent": 34,
+        "sample_access_ok": [
+          "/home/hohphu/shape-research/ck14/build/site/wp-config.php",
+          "/home/hohphu/shape-research/ck14/build/site/wp-content/db.php",
+          "/home/hohphu/shape-research/ck14/build/site/wp-content/db.php",
+          "/home/hohphu/shape-research/ck14/build/site/wp-content/plugins/sqlite-database-integration/wp-includes/sqlite/db.php",
+          "/home/hohphu/shape-research/ck14/build/site/wp-includes/Requests/src/Requests.php"
+        ],
+        "sample_access_enoent": [
+          "/home/hohphu/shape-research/ck14/build/site/wp-content/fatal-error-handler.php",
+          "/home/hohphu/shape-research/ck14/build/site/.maintenance",
+          "/home/hohphu/shape-research/ck14/build/site/wp-content/languages",
+          "{SQLITE_IMPLEMENTATION_FOLDER_PATH}",
+          "/home/hohphu/shape-research/ck14/build/site/wp-content/plugins/query-monitor/classes/PHP.php"
+        ],
+        "sample_stat": [
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-includes/languages",
+            -1
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/database/.ht.sqlite",
+            0
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/database/.ht.sqlite",
+            0
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/database/.ht.sqlite",
+            0
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/database/.ht.sqlite-journal",
+            -1
+          ]
+        ],
+        "sample_open": [
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/database/.ht.sqlite",
+            6
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/languages/",
+            -1
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/languages/",
+            -1
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-content/themes/twentytwentyfive/style.css",
+            7
+          ],
+          [
+            "/home/hohphu/shape-research/ck14/build/site/wp-includes/block-i18n.json",
+            7
+          ]
+        ]
+      }
+    }
+  },
+  "purity": {
+    "orders": {
+      "total_main_scripts": 167,
+      "counts": {
+        "impure_side_effects": 31,
+        "pure_empty_or_const": 84,
+        "pure_class_decl": 52
+      },
+      "pure_pct": 81.4,
+      "impure_examples": [
+        [
+          "orders.php",
+          42,
+          [
+            "ASSIGN",
+            "CONCAT",
+            "DO_FCALL",
+            "DO_ICALL",
+            "DO_UCALL",
+            "ECHO"
+          ]
+        ],
+        [
+          "autoload_psr4.php",
+          299,
+          [
+            "ADD_ARRAY_ELEMENT",
+            "ASSIGN",
+            "CONCAT",
+            "FRAMELESS_ICALL_1",
+            "INIT_ARRAY"
+          ]
+        ],
+        [
+          "autoload_files.php",
+          88,
+          [
+            "ADD_ARRAY_ELEMENT",
+            "ASSIGN",
+            "CONCAT",
+            "FRAMELESS_ICALL_1",
+            "INIT_ARRAY"
+          ]
+        ],
+        [
+          "function.php",
+          6,
+          [
+            "DO_ICALL",
+            "INIT_FCALL",
+            "JMPNZ",
+            "SEND_VAL"
+          ]
+        ],
+        [
+          "bootstrap.php",
+          2,
+          [
+            "INCLUDE_OR_EVAL"
+          ]
+        ],
+        [
+          "bootstrap.php",
+          2,
+          [
+            "INCLUDE_OR_EVAL"
+          ]
+        ],
+        [
+          "bootstrap.php",
+          2,
+          [
+            "INCLUDE_OR_EVAL"
+          ]
+        ],
+        [
+          "bootstrap80.php",
+          16,
+          [
+            "DO_ICALL",
+            "INIT_FCALL",
+            "JMPNZ",
+            "SEND_VAL"
+          ]
+        ]
+      ]
+    },
+    "orders-summary": {
+      "total_main_scripts": 108,
+      "counts": {
+        "impure_side_effects": 31,
+        "pure_empty_or_const": 45,
+        "pure_class_decl": 32
+      },
+      "pure_pct": 71.3,
+      "impure_examples": [
+        [
+          "orders-summary.php",
+          80,
+          [
+            "ASSIGN",
+            "CONCAT",
+            "DECLARE_LAMBDA_FUNCTION",
+            "DO_FCALL",
+            "DO_ICALL",
+            "ECHO"
+          ]
+        ],
+        [
+          "autoload_psr4.php",
+          299,
+          [
+            "ADD_ARRAY_ELEMENT",
+            "ASSIGN",
+            "CONCAT",
+            "FRAMELESS_ICALL_1",
+            "INIT_ARRAY"
+          ]
+        ],
+        [
+          "autoload_files.php",
+          88,
+          [
+            "ADD_ARRAY_ELEMENT",
+            "ASSIGN",
+            "CONCAT",
+            "FRAMELESS_ICALL_1",
+            "INIT_ARRAY"
+          ]
+        ],
+        [
+          "function.php",
+          6,
+          [
+            "DO_ICALL",
+            "INIT_FCALL",
+            "JMPNZ",
+            "SEND_VAL"
+          ]
+        ],
+        [
+          "bootstrap.php",
+          2,
+          [
+            "INCLUDE_OR_EVAL"
+          ]
+        ],
+        [
+          "bootstrap.php",
+          2,
+          [
+            "INCLUDE_OR_EVAL"
+          ]
+        ],
+        [
+          "bootstrap.php",
+          2,
+          [
+            "INCLUDE_OR_EVAL"
+          ]
+        ],
+        [
+          "bootstrap80.php",
+          16,
+          [
+            "DO_ICALL",
+            "INIT_FCALL",
+            "JMPNZ",
+            "SEND_VAL"
+          ]
+        ]
+      ]
+    },
+    "symfony": {
+      "total_main_scripts": 166,
+      "counts": {
+        "impure_side_effects": 18,
+        "pure_empty_or_const": 57,
+        "pure_class_decl": 91
+      },
+      "pure_pct": 89.2,
+      "impure_examples": [
+        [
+          "symfony.php",
+          41,
+          [
+            "ASSIGN",
+            "COUNT",
+            "DO_FCALL",
+            "DO_ICALL",
+            "ECHO",
+            "FETCH_DIM_R"
+          ]
+        ],
+        [
+          "autoload.php",
+          4,
+          [
+            "DO_FCALL",
+            "INCLUDE_OR_EVAL",
+            "INIT_STATIC_METHOD_CALL"
+          ]
+        ],
+        [
+          "platform_check.php",
+          28,
+          [
+            "ASSIGN",
+            "DO_FCALL",
+            "DO_ICALL",
+            "ECHO",
+            "FAST_CONCAT",
+            "FRAMELESS_ICALL_2"
+          ]
+        ],
+        [
+          "function.php",
+          6,
+          [
+            "DO_ICALL",
+            "INIT_FCALL",
+            "JMPNZ",
+            "SEND_VAL"
+          ]
+        ],
+        [
+          "bootstrap.php",
+          2,
+          [
+            "INCLUDE_OR_EVAL"
+          ]
+        ],
+        [
+          "bootstrap.php",
+          2,
+          [
+            "INCLUDE_OR_EVAL"
+          ]
+        ],
+        [
+          "dump.php",
+          11,
+          [
+            "DO_ICALL",
+            "INIT_FCALL",
+            "JMPNZ",
+            "SEND_VAL"
+          ]
+        ],
+        [
+          "Kernel.php",
+          9,
+          [
+            "DO_FCALL_BY_NAME",
+            "FRAMELESS_ICALL_1",
+            "FREE",
+            "INIT_NS_FCALL_BY_NAME",
+            "JMP",
+            "JMP_FRAMELESS"
+          ]
+        ]
+      ]
+    },
+    "symfony-report": {
+      "total_main_scripts": 159,
+      "counts": {
+        "impure_side_effects": 18,
+        "pure_empty_or_const": 55,
+        "pure_class_decl": 86
+      },
+      "pure_pct": 88.7,
+      "impure_examples": [
+        [
+          "symfony-report.php",
+          31,
+          [
+            "ASSIGN",
+            "DO_FCALL",
+            "ECHO",
+            "INCLUDE_OR_EVAL",
+            "INIT_METHOD_CALL",
+            "INIT_STATIC_METHOD_CALL"
+          ]
+        ],
+        [
+          "autoload.php",
+          4,
+          [
+            "DO_FCALL",
+            "INCLUDE_OR_EVAL",
+            "INIT_STATIC_METHOD_CALL"
+          ]
+        ],
+        [
+          "platform_check.php",
+          28,
+          [
+            "ASSIGN",
+            "DO_FCALL",
+            "DO_ICALL",
+            "ECHO",
+            "FAST_CONCAT",
+            "FRAMELESS_ICALL_2"
+          ]
+        ],
+        [
+          "function.php",
+          6,
+          [
+            "DO_ICALL",
+            "INIT_FCALL",
+            "JMPNZ",
+            "SEND_VAL"
+          ]
+        ],
+        [
+          "bootstrap.php",
+          2,
+          [
+            "INCLUDE_OR_EVAL"
+          ]
+        ],
+        [
+          "bootstrap.php",
+          2,
+          [
+            "INCLUDE_OR_EVAL"
+          ]
+        ],
+        [
+          "dump.php",
+          11,
+          [
+            "DO_ICALL",
+            "INIT_FCALL",
+            "JMPNZ",
+            "SEND_VAL"
+          ]
+        ],
+        [
+          "Kernel.php",
+          9,
+          [
+            "DO_FCALL_BY_NAME",
+            "FRAMELESS_ICALL_1",
+            "FREE",
+            "INIT_NS_FCALL_BY_NAME",
+            "JMP",
+            "JMP_FRAMELESS"
+          ]
+        ]
+      ]
+    },
+    "wordpress": {
+      "total_main_scripts": 434,
+      "counts": {
+        "impure_side_effects": 154,
+        "pure_data_return": 2,
+        "pure_empty_or_const": 184,
+        "pure_class_decl": 94
+      },
+      "pure_pct": 64.1,
+      "impure_examples": [
+        [
+          "wordpress.php",
+          47,
+          [
+            "ASSIGN",
+            "ASSIGN_DIM",
+            "DO_FCALL",
+            "DO_ICALL",
+            "ECHO",
+            "FETCH_W"
+          ]
+        ],
+        [
+          "index.php",
+          3,
+          [
+            "INCLUDE_OR_EVAL"
+          ]
+        ],
+        [
+          "wp-blog-header.php",
+          12,
+          [
+            "ASSIGN",
+            "DO_FCALL_BY_NAME",
+            "FAST_CONCAT",
+            "FETCH_CONSTANT",
+            "INCLUDE_OR_EVAL",
+            "INIT_FCALL_BY_NAME"
+          ]
+        ],
+        [
+          "wp-load.php",
+          136,
+          [
+            "ASSIGN",
+            "ASSIGN_OP",
+            "BEGIN_SILENCE",
+            "CONCAT",
+            "DEFINED",
+            "DO_FCALL_BY_NAME"
+          ]
+        ],
+        [
+          "wp-config.php",
+          20,
+          [
+            "ASSIGN",
+            "DEFINED",
+            "FAST_CONCAT",
+            "FETCH_CONSTANT",
+            "INCLUDE_OR_EVAL",
+            "JMPNZ"
+          ]
+        ],
+        [
+          "wp-settings.php",
+          1749,
+          [
+            "ADD_ARRAY_ELEMENT",
+            "ASSIGN",
+            "BIND_GLOBAL",
+            "CONCAT",
+            "DEFINED",
+            "DO_FCALL"
+          ]
+        ],
+        [
+          "compat.php",
+          21,
+          [
+            "DEFINED",
+            "DO_ICALL",
+            "FAST_CONCAT",
+            "FETCH_CONSTANT",
+            "INCLUDE_OR_EVAL",
+            "INIT_FCALL"
+          ]
+        ],
+        [
+          "autoload.php",
+          64,
+          [
+            "ASSERT_CHECK",
+            "CONCAT",
+            "DEFINED",
+            "DO_ICALL",
+            "FRAMELESS_ICALL_1",
+            "FRAMELESS_ICALL_2"
+          ]
+        ]
+      ]
+    },
+    "wordpress-rest": {
+      "total_main_scripts": 424,
+      "counts": {
+        "impure_side_effects": 146,
+        "pure_data_return": 2,
+        "pure_empty_or_const": 182,
+        "pure_class_decl": 94
+      },
+      "pure_pct": 65.1,
+      "impure_examples": [
+        [
+          "wordpress-rest.php",
+          54,
+          [
+            "ASSIGN",
+            "ASSIGN_DIM",
+            "DO_FCALL",
+            "DO_FCALL_BY_NAME",
+            "ECHO",
+            "FETCH_DIM_IS"
+          ]
+        ],
+        [
+          "wp-load.php",
+          136,
+          [
+            "ASSIGN",
+            "ASSIGN_OP",
+            "BEGIN_SILENCE",
+            "CONCAT",
+            "DEFINED",
+            "DO_FCALL_BY_NAME"
+          ]
+        ],
+        [
+          "wp-config.php",
+          20,
+          [
+            "ASSIGN",
+            "DEFINED",
+            "FAST_CONCAT",
+            "FETCH_CONSTANT",
+            "INCLUDE_OR_EVAL",
+            "JMPNZ"
+          ]
+        ],
+        [
+          "wp-settings.php",
+          1749,
+          [
+            "ADD_ARRAY_ELEMENT",
+            "ASSIGN",
+            "BIND_GLOBAL",
+            "CONCAT",
+            "DEFINED",
+            "DO_FCALL"
+          ]
+        ],
+        [
+          "compat.php",
+          21,
+          [
+            "DEFINED",
+            "DO_ICALL",
+            "FAST_CONCAT",
+            "FETCH_CONSTANT",
+            "INCLUDE_OR_EVAL",
+            "INIT_FCALL"
+          ]
+        ],
+        [
+          "autoload.php",
+          64,
+          [
+            "ASSERT_CHECK",
+            "CONCAT",
+            "DEFINED",
+            "DO_ICALL",
+            "FRAMELESS_ICALL_1",
+            "FRAMELESS_ICALL_2"
+          ]
+        ],
+        [
+          "autoload-php7.php",
+          5,
+          [
+            "DECLARE_LAMBDA_FUNCTION",
+            "DO_ICALL",
+            "INIT_FCALL",
+            "SEND_VAL"
+          ]
+        ],
+        [
+          "Compat.php",
+          4,
+          [
+            "FRAMELESS_ICALL_2",
+            "JMPZ"
+          ]
+        ]
+      ]
+    }
+  }
+}

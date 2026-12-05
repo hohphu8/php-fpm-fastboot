@@ -1,0 +1,116 @@
+--- a/ext/pdo_mysql/php_pdo_mysql_int.h	2026-12-04 03:31:10.587898422 +0700
++++ b/ext/pdo_mysql/php_pdo_mysql_int.h	2026-12-04 23:23:49.253790339 +0700
+@@ -67,6 +67,7 @@
+ #endif
+ 
+ ZEND_BEGIN_MODULE_GLOBALS(pdo_mysql)
++	bool           persistent_reset;
+ #ifndef PHP_WIN32
+ 	char          *default_socket;
+ #endif
+@@ -111,6 +112,8 @@
+ 	zend_ulong max_buffer_size;
+ #endif
+ 
++	bool reset_ok;
++	time_t last_reset_time;
+ 	pdo_mysql_error_info einfo;
+ } pdo_mysql_db_handle;
+ 
+--- a/ext/pdo_mysql/pdo_mysql.c	2026-12-04 03:31:10.587898422 +0700
++++ b/ext/pdo_mysql/pdo_mysql.c	2026-12-04 23:23:49.254790348 +0700
+@@ -101,6 +101,7 @@
+ 
+ /* {{{ PHP_INI_BEGIN */
+ PHP_INI_BEGIN()
++	STD_PHP_INI_BOOLEAN("pdo_mysql.persistent_reset", "0", PHP_INI_SYSTEM, OnUpdateBool, persistent_reset, zend_pdo_mysql_globals, pdo_mysql_globals)
+ #ifndef PHP_WIN32
+ 	STD_PHP_INI_ENTRY("pdo_mysql.default_socket", PDO_MYSQL_UNIX_ADDR, PHP_INI_SYSTEM, OnUpdateStringUnempty, default_socket, zend_pdo_mysql_globals, pdo_mysql_globals)
+ #endif
+--- a/ext/pdo_mysql/mysql_driver.c	2026-12-04 03:31:10.586898413 +0700
++++ b/ext/pdo_mysql/mysql_driver.c	2026-12-04 23:23:49.257790375 +0700
+@@ -599,6 +599,35 @@
+ }
+ /* }}} */
+ 
++#ifdef PDO_USE_MYSQLND
++#ifndef PHP_WIN32
++#include <poll.h>
++#endif
++
++/* Send COM_RESET_CONNECTION (0x1f) to wipe @user_vars, TEMPORARY TABLEs, open txns/locks,
++ * session vars, prepared statements, and LAST_INSERT_ID() for strict shared-nothing isolation. */
++static enum_func_status pdo_mysql_send_reset_connection(MYSQLND_CONN_DATA *conn)
++{
++	if (!conn || !conn->payload_decoder_factory || conn->state.state != CONN_READY) {
++		return FAIL;
++	}
++	enum_func_status ret = conn->payload_decoder_factory->m.send_command(
++		conn->payload_decoder_factory, COM_RESET_CONNECTION, NULL, 0, TRUE,
++		&conn->state, conn->error_info, conn->upsert_status, conn->stats,
++		conn->m->send_close, conn);
++	if (PASS == ret) {
++		ret = conn->payload_decoder_factory->m.send_command_handle_response(
++			conn->payload_decoder_factory, PROT_OK_PACKET, TRUE, COM_RESET_CONNECTION, TRUE,
++			conn->error_info, conn->upsert_status, &conn->last_message);
++	}
++	if (PASS == ret && conn->upsert_status) {
++		conn->upsert_status->affected_rows = 0;
++		conn->upsert_status->last_insert_id = 0;
++	}
++	return ret;
++}
++#endif
++
+ /* {{{ pdo_mysql_check_liveness */
+ static zend_result pdo_mysql_check_liveness(pdo_dbh_t *dbh)
+ {
+@@ -607,6 +636,33 @@
+ 	PDO_DBG_ENTER("pdo_mysql_check_liveness");
+ 	PDO_DBG_INF_FMT("dbh=%p", dbh);
+ 
++#ifdef PDO_USE_MYSQLND
++	if (dbh->is_persistent && PDO_MYSQL_G(persistent_reset) && dbh->refcount == 1 && H->server && H->server->data) {
++		MYSQLND_CONN_DATA *conn = H->server->data;
++#ifndef PHP_WIN32
++		if (H->reset_ok && (time(NULL) - H->last_reset_time) <= 2 && conn->vio && conn->vio->data) {
++			php_stream *netstream = conn->vio->data->m.get_stream(conn->vio);
++			int fd = -1;
++			if (netstream && php_stream_cast(netstream, PHP_STREAM_AS_FD_FOR_SELECT | PHP_STREAM_CAST_INTERNAL, (void *)&fd, 1) == SUCCESS && fd >= 0) {
++				struct pollfd pfd;
++				pfd.fd = fd;
++				pfd.events = POLLIN | POLLERR | POLLHUP;
++				pfd.revents = 0;
++				if (poll(&pfd, 1, 0) == 0) {
++					H->reset_ok = false;
++					PDO_DBG_RETURN(SUCCESS);
++				}
++			}
++		}
++#endif
++		H->reset_ok = false;
++		if (PASS == pdo_mysql_send_reset_connection(conn)) {
++			PDO_DBG_RETURN(SUCCESS);
++		}
++		PDO_DBG_RETURN(FAILURE);
++	}
++#endif
++
+ 	if (mysql_ping(H->server)) {
+ 		PDO_DBG_RETURN(FAILURE);
+ 	}
+@@ -623,6 +679,14 @@
+ #ifdef PDO_USE_MYSQLND
+ 	pdo_mysql_db_handle *H = (pdo_mysql_db_handle *)dbh->driver_data;
+ 	if (H->server) {
++		if (dbh->is_persistent && PDO_MYSQL_G(persistent_reset) && H->server->data) {
++			if (PASS == pdo_mysql_send_reset_connection(H->server->data)) {
++				H->reset_ok = true;
++				H->last_reset_time = time(NULL);
++			} else {
++				H->reset_ok = false;
++			}
++		}
+ 		mysqlnd_end_psession(H->server);
+ 	}
+ #endif

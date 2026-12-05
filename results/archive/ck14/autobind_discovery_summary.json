@@ -1,0 +1,794 @@
+{
+  "laravel-multi": {
+    "arms": {
+      "stock-default": {
+        "steady_ms": 2.4508,
+        "cum_ms": 2.8088,
+        "user_ms": 1.8833,
+        "sys_ms": 0.5625,
+        "ins_m": 4.05,
+        "cyc_m": 5.243,
+        "cpi": 1.295,
+        "pss_mib": 14.38,
+        "jit_kib": 92.3
+      },
+      "aa-stock": {
+        "steady_ms": 2.3513,
+        "cum_ms": 2.7759,
+        "user_ms": 1.7917,
+        "sys_ms": 0.55,
+        "ins_m": 4.05,
+        "cyc_m": 5.165,
+        "cpi": 1.276,
+        "pss_mib": 14.37,
+        "jit_kib": 92.3
+      },
+      "stock-fileovr": {
+        "steady_ms": 2.027,
+        "cum_ms": 2.3288,
+        "user_ms": 1.725,
+        "sys_ms": 0.3,
+        "ins_m": 4.076,
+        "cyc_m": 4.982,
+        "cpi": 1.222,
+        "pss_mib": 14.37,
+        "jit_kib": 92.3
+      },
+      "exp-disabled": {
+        "steady_ms": 2.3923,
+        "cum_ms": 2.748,
+        "user_ms": 1.8167,
+        "sys_ms": 0.5833,
+        "ins_m": 4.054,
+        "cyc_m": 5.217,
+        "cpi": 1.287,
+        "pss_mib": 14.67,
+        "jit_kib": 92.3
+      },
+      "exp-lookup": {
+        "steady_ms": 2.4794,
+        "cum_ms": 2.8224,
+        "user_ms": 1.9417,
+        "sys_ms": 0.5458,
+        "ins_m": 4.444,
+        "cyc_m": 5.449,
+        "cpi": 1.226,
+        "pss_mib": 14.71,
+        "jit_kib": 92.3
+      },
+      "exp-autobind": {
+        "steady_ms": 1.8235,
+        "cum_ms": 2.2223,
+        "user_ms": 1.5917,
+        "sys_ms": 0.2333,
+        "ins_m": 3.667,
+        "cyc_m": 4.619,
+        "cpi": 1.26,
+        "pss_mib": 14.71,
+        "jit_kib": 92.2
+      }
+    },
+    "contrasts": {
+      "aa-stock_vs_stock-default": {
+        "desc": "A/A stock control",
+        "steady_cpu": [
+          3.77,
+          -2.18,
+          9.36
+        ],
+        "cum_cpu": [
+          0.95,
+          -3.54,
+          5.86
+        ],
+        "steady_ins": [
+          0.0,
+          -0.0,
+          0.0
+        ],
+        "steady_cyc": [
+          1.42,
+          -2.59,
+          5.33
+        ],
+        "wins": "4/6"
+      },
+      "stock-fileovr_vs_stock-default": {
+        "desc": "Stock opcache.enable_file_override=1",
+        "steady_cpu": [
+          16.93,
+          12.96,
+          20.49
+        ],
+        "cum_cpu": [
+          16.85,
+          11.23,
+          20.51
+        ],
+        "steady_ins": [
+          -0.65,
+          -0.66,
+          -0.64
+        ],
+        "steady_cyc": [
+          4.91,
+          2.07,
+          8.2
+        ],
+        "wins": "6/6"
+      },
+      "exp-disabled_vs_stock-default": {
+        "desc": "Exp binary disabled (CK14_AUTOBIND=0)",
+        "steady_cpu": [
+          2.03,
+          -2.58,
+          6.15
+        ],
+        "cum_cpu": [
+          1.93,
+          -0.94,
+          4.75
+        ],
+        "steady_ins": [
+          -0.11,
+          -0.11,
+          -0.11
+        ],
+        "steady_cyc": [
+          0.41,
+          -2.32,
+          3.08
+        ],
+        "wins": "4/6"
+      },
+      "exp-lookup_vs_exp-disabled": {
+        "desc": "Lookup-only overhead vs disabled",
+        "steady_cpu": [
+          -3.69,
+          -8.94,
+          0.21
+        ],
+        "cum_cpu": [
+          -2.74,
+          -7.46,
+          0.74
+        ],
+        "steady_ins": [
+          -9.62,
+          -9.63,
+          -9.62
+        ],
+        "steady_cyc": [
+          -4.43,
+          -8.09,
+          -1.22
+        ],
+        "wins": "2/6"
+      },
+      "exp-autobind_vs_stock-default": {
+        "desc": "AUTO-BIND vs stock-default",
+        "steady_cpu": [
+          25.4,
+          19.03,
+          30.77
+        ],
+        "cum_cpu": [
+          20.82,
+          16.83,
+          24.98
+        ],
+        "steady_ins": [
+          9.44,
+          9.44,
+          9.45
+        ],
+        "steady_cyc": [
+          11.86,
+          5.98,
+          17.36
+        ],
+        "wins": "6/6"
+      },
+      "exp-autobind_vs_stock-fileovr": {
+        "desc": "AUTO-BIND vs stock file_override=1",
+        "steady_cpu": [
+          10.2,
+          4.51,
+          15.08
+        ],
+        "cum_cpu": [
+          4.78,
+          -1.88,
+          12.26
+        ],
+        "steady_ins": [
+          10.03,
+          10.02,
+          10.03
+        ],
+        "steady_cyc": [
+          7.31,
+          2.4,
+          11.58
+        ],
+        "wins": "5/6"
+      },
+      "exp-autobind_vs_exp-disabled": {
+        "desc": "AUTO-BIND vs same-binary disabled",
+        "steady_cpu": [
+          23.86,
+          19.72,
+          27.72
+        ],
+        "cum_cpu": [
+          19.26,
+          16.33,
+          22.4
+        ],
+        "steady_ins": [
+          9.54,
+          9.54,
+          9.55
+        ],
+        "steady_cyc": [
+          11.5,
+          7.32,
+          15.14
+        ],
+        "wins": "6/6"
+      },
+      "exp-autobind_vs_exp-lookup": {
+        "desc": "AUTO-BIND vs same-binary lookup-only",
+        "steady_cpu": [
+          26.56,
+          22.88,
+          29.67
+        ],
+        "cum_cpu": [
+          21.42,
+          17.58,
+          25.03
+        ],
+        "steady_ins": [
+          17.49,
+          17.48,
+          17.49
+        ],
+        "steady_cyc": [
+          15.26,
+          11.68,
+          18.27
+        ],
+        "wins": "6/6"
+      }
+    }
+  },
+  "symfony-multi": {
+    "arms": {
+      "stock-default": {
+        "steady_ms": 2.4923,
+        "cum_ms": 2.649,
+        "user_ms": 1.8458,
+        "sys_ms": 0.6625,
+        "ins_m": 3.077,
+        "cyc_m": 5.171,
+        "cpi": 1.681,
+        "pss_mib": 10.74,
+        "jit_kib": 17.7
+      },
+      "aa-stock": {
+        "steady_ms": 2.4366,
+        "cum_ms": 2.681,
+        "user_ms": 1.7833,
+        "sys_ms": 0.6583,
+        "ins_m": 3.077,
+        "cyc_m": 5.021,
+        "cpi": 1.632,
+        "pss_mib": 10.74,
+        "jit_kib": 17.7
+      },
+      "stock-fileovr": {
+        "steady_ms": 2.0216,
+        "cum_ms": 2.232,
+        "user_ms": 1.7417,
+        "sys_ms": 0.2833,
+        "ins_m": 3.09,
+        "cyc_m": 4.847,
+        "cpi": 1.569,
+        "pss_mib": 10.73,
+        "jit_kib": 17.7
+      },
+      "exp-disabled": {
+        "steady_ms": 2.4688,
+        "cum_ms": 2.6697,
+        "user_ms": 1.775,
+        "sys_ms": 0.6917,
+        "ins_m": 3.083,
+        "cyc_m": 5.106,
+        "cpi": 1.656,
+        "pss_mib": 11.01,
+        "jit_kib": 17.7
+      },
+      "exp-lookup": {
+        "steady_ms": 2.8301,
+        "cum_ms": 3.0756,
+        "user_ms": 2.1208,
+        "sys_ms": 0.7125,
+        "ins_m": 3.653,
+        "cyc_m": 5.839,
+        "cpi": 1.598,
+        "pss_mib": 11.04,
+        "jit_kib": 17.7
+      },
+      "exp-autobind": {
+        "steady_ms": 1.9288,
+        "cum_ms": 2.1591,
+        "user_ms": 1.6458,
+        "sys_ms": 0.275,
+        "ins_m": 2.671,
+        "cyc_m": 4.56,
+        "cpi": 1.707,
+        "pss_mib": 11.05,
+        "jit_kib": 17.7
+      }
+    },
+    "contrasts": {
+      "aa-stock_vs_stock-default": {
+        "desc": "A/A stock control",
+        "steady_cpu": [
+          2.15,
+          0.03,
+          4.7
+        ],
+        "cum_cpu": [
+          -1.26,
+          -4.61,
+          2.01
+        ],
+        "steady_ins": [
+          -0.01,
+          -0.01,
+          -0.0
+        ],
+        "steady_cyc": [
+          2.86,
+          1.67,
+          4.7
+        ],
+        "wins": "4/6"
+      },
+      "stock-fileovr_vs_stock-default": {
+        "desc": "Stock opcache.enable_file_override=1",
+        "steady_cpu": [
+          18.93,
+          17.05,
+          20.45
+        ],
+        "cum_cpu": [
+          15.76,
+          14.35,
+          17.22
+        ],
+        "steady_ins": [
+          -0.43,
+          -0.44,
+          -0.42
+        ],
+        "steady_cyc": [
+          6.23,
+          4.85,
+          7.56
+        ],
+        "wins": "6/6"
+      },
+      "exp-disabled_vs_stock-default": {
+        "desc": "Exp binary disabled (CK14_AUTOBIND=0)",
+        "steady_cpu": [
+          1.03,
+          -1.83,
+          3.88
+        ],
+        "cum_cpu": [
+          -0.73,
+          -3.07,
+          1.56
+        ],
+        "steady_ins": [
+          -0.22,
+          -0.22,
+          -0.21
+        ],
+        "steady_cyc": [
+          1.23,
+          -1.51,
+          3.71
+        ],
+        "wins": "4/6"
+      },
+      "exp-lookup_vs_exp-disabled": {
+        "desc": "Lookup-only overhead vs disabled",
+        "steady_cpu": [
+          -14.34,
+          -19.47,
+          -10.41
+        ],
+        "cum_cpu": [
+          -14.91,
+          -21.96,
+          -8.79
+        ],
+        "steady_ins": [
+          -18.49,
+          -18.5,
+          -18.48
+        ],
+        "steady_cyc": [
+          -14.25,
+          -17.28,
+          -11.05
+        ],
+        "wins": "0/6"
+      },
+      "exp-autobind_vs_stock-default": {
+        "desc": "AUTO-BIND vs stock-default",
+        "steady_cpu": [
+          22.87,
+          17.82,
+          27.71
+        ],
+        "cum_cpu": [
+          18.74,
+          13.82,
+          23.24
+        ],
+        "steady_ins": [
+          13.18,
+          13.17,
+          13.18
+        ],
+        "steady_cyc": [
+          11.89,
+          8.03,
+          15.39
+        ],
+        "wins": "6/6"
+      },
+      "exp-autobind_vs_stock-fileovr": {
+        "desc": "AUTO-BIND vs stock file_override=1",
+        "steady_cpu": [
+          4.85,
+          -2.76,
+          12.25
+        ],
+        "cum_cpu": [
+          3.54,
+          -3.11,
+          9.77
+        ],
+        "steady_ins": [
+          13.55,
+          13.54,
+          13.55
+        ],
+        "steady_cyc": [
+          6.03,
+          2.58,
+          9.44
+        ],
+        "wins": "4/6"
+      },
+      "exp-autobind_vs_exp-disabled": {
+        "desc": "AUTO-BIND vs same-binary disabled",
+        "steady_cpu": [
+          22.06,
+          16.23,
+          27.82
+        ],
+        "cum_cpu": [
+          19.33,
+          14.19,
+          24.03
+        ],
+        "steady_ins": [
+          13.36,
+          13.36,
+          13.36
+        ],
+        "steady_cyc": [
+          10.79,
+          6.82,
+          14.75
+        ],
+        "wins": "6/6"
+      },
+      "exp-autobind_vs_exp-lookup": {
+        "desc": "AUTO-BIND vs same-binary lookup-only",
+        "steady_cpu": [
+          31.84,
+          26.43,
+          37.48
+        ],
+        "cum_cpu": [
+          29.8,
+          25.48,
+          33.78
+        ],
+        "steady_ins": [
+          26.88,
+          26.88,
+          26.89
+        ],
+        "steady_cyc": [
+          21.92,
+          18.07,
+          25.84
+        ],
+        "wins": "6/6"
+      }
+    }
+  },
+  "wp-multi": {
+    "arms": {
+      "stock-default": {
+        "steady_ms": 70.1539,
+        "cum_ms": 91.4627,
+        "user_ms": 66.5278,
+        "sys_ms": 3.4722,
+        "ins_m": 204.103,
+        "cyc_m": 190.746,
+        "cpi": 0.935,
+        "pss_mib": 44.32,
+        "jit_kib": 766.0
+      },
+      "aa-stock": {
+        "steady_ms": 70.4707,
+        "cum_ms": 94.7158,
+        "user_ms": 68.1944,
+        "sys_ms": 2.1528,
+        "ins_m": 204.092,
+        "cyc_m": 190.344,
+        "cpi": 0.933,
+        "pss_mib": 44.32,
+        "jit_kib": 766.0
+      },
+      "stock-fileovr": {
+        "steady_ms": 65.2534,
+        "cum_ms": 91.0601,
+        "user_ms": 62.8472,
+        "sys_ms": 2.5,
+        "ins_m": 204.172,
+        "cyc_m": 184.597,
+        "cpi": 0.904,
+        "pss_mib": 44.29,
+        "jit_kib": 766.0
+      },
+      "exp-disabled": {
+        "steady_ms": 74.0724,
+        "cum_ms": 91.1326,
+        "user_ms": 71.3889,
+        "sys_ms": 2.8472,
+        "ins_m": 204.101,
+        "cyc_m": 195.1,
+        "cpi": 0.956,
+        "pss_mib": 44.62,
+        "jit_kib": 766.0
+      },
+      "exp-lookup": {
+        "steady_ms": 67.3822,
+        "cum_ms": 89.2559,
+        "user_ms": 65.0,
+        "sys_ms": 2.4306,
+        "ins_m": 204.096,
+        "cyc_m": 186.079,
+        "cpi": 0.912,
+        "pss_mib": 44.63,
+        "jit_kib": 766.0
+      },
+      "exp-autobind": {
+        "steady_ms": 64.7842,
+        "cum_ms": 89.911,
+        "user_ms": 62.2222,
+        "sys_ms": 2.6389,
+        "ins_m": 204.289,
+        "cyc_m": 180.854,
+        "cpi": 0.885,
+        "pss_mib": 44.63,
+        "jit_kib": 766.5
+      }
+    },
+    "contrasts": {
+      "aa-stock_vs_stock-default": {
+        "desc": "A/A stock control",
+        "steady_cpu": [
+          -2.0,
+          -19.97,
+          10.96
+        ],
+        "cum_cpu": [
+          -4.52,
+          -21.15,
+          9.82
+        ],
+        "steady_ins": [
+          0.01,
+          0.0,
+          0.01
+        ],
+        "steady_cyc": [
+          -0.04,
+          -8.62,
+          6.5
+        ],
+        "wins": "3/6"
+      },
+      "stock-fileovr_vs_stock-default": {
+        "desc": "Stock opcache.enable_file_override=1",
+        "steady_cpu": [
+          5.41,
+          -6.3,
+          16.97
+        ],
+        "cum_cpu": [
+          -0.46,
+          -10.94,
+          9.38
+        ],
+        "steady_ins": [
+          -0.03,
+          -0.04,
+          -0.03
+        ],
+        "steady_cyc": [
+          2.81,
+          -2.74,
+          8.21
+        ],
+        "wins": "4/6"
+      },
+      "exp-disabled_vs_stock-default": {
+        "desc": "Exp binary disabled (CK14_AUTOBIND=0)",
+        "steady_cpu": [
+          -6.62,
+          -18.74,
+          5.45
+        ],
+        "cum_cpu": [
+          -0.27,
+          -9.14,
+          6.0
+        ],
+        "steady_ins": [
+          0.0,
+          -0.0,
+          0.01
+        ],
+        "steady_cyc": [
+          -2.4,
+          -8.61,
+          3.74
+        ],
+        "wins": "3/6"
+      },
+      "exp-lookup_vs_exp-disabled": {
+        "desc": "Lookup-only overhead vs disabled",
+        "steady_cpu": [
+          8.89,
+          0.39,
+          17.83
+        ],
+        "cum_cpu": [
+          1.88,
+          -4.15,
+          6.56
+        ],
+        "steady_ins": [
+          0.0,
+          -0.0,
+          0.01
+        ],
+        "steady_cyc": [
+          4.59,
+          -0.45,
+          10.33
+        ],
+        "wins": "5/6"
+      },
+      "exp-autobind_vs_stock-default": {
+        "desc": "AUTO-BIND vs stock-default",
+        "steady_cpu": [
+          6.85,
+          -1.55,
+          13.37
+        ],
+        "cum_cpu": [
+          1.44,
+          -4.48,
+          6.97
+        ],
+        "steady_ins": [
+          -0.09,
+          -0.28,
+          0.01
+        ],
+        "steady_cyc": [
+          5.02,
+          1.78,
+          7.81
+        ],
+        "wins": "5/6"
+      },
+      "exp-autobind_vs_stock-fileovr": {
+        "desc": "AUTO-BIND vs stock file_override=1",
+        "steady_cpu": [
+          1.51,
+          -9.05,
+          10.67
+        ],
+        "cum_cpu": [
+          1.89,
+          -5.94,
+          9.69
+        ],
+        "steady_ins": [
+          -0.06,
+          -0.25,
+          0.04
+        ],
+        "steady_cyc": [
+          2.28,
+          -1.72,
+          6.11
+        ],
+        "wins": "4/6"
+      },
+      "exp-autobind_vs_exp-disabled": {
+        "desc": "AUTO-BIND vs same-binary disabled",
+        "steady_cpu": [
+          12.63,
+          3.42,
+          22.53
+        ],
+        "cum_cpu": [
+          1.7,
+          -4.26,
+          8.47
+        ],
+        "steady_ins": [
+          -0.09,
+          -0.28,
+          0.01
+        ],
+        "steady_cyc": [
+          7.25,
+          1.16,
+          13.16
+        ],
+        "wins": "5/6"
+      },
+      "exp-autobind_vs_exp-lookup": {
+        "desc": "AUTO-BIND vs same-binary lookup-only",
+        "steady_cpu": [
+          4.11,
+          -2.17,
+          10.63
+        ],
+        "cum_cpu": [
+          -0.18,
+          -6.15,
+          5.76
+        ],
+        "steady_ins": [
+          -0.09,
+          -0.28,
+          0.0
+        ],
+        "steady_cyc": [
+          2.79,
+          -0.62,
+          6.69
+        ],
+        "wins": "4/6"
+      }
+    }
+  }
+}

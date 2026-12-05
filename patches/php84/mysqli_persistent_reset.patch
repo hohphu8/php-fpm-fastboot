@@ -1,0 +1,161 @@
+--- a/ext/mysqli/php_mysqli_structs.h	2026-12-04 03:31:10.476897417 +0700
++++ b/ext/mysqli/php_mysqli_structs.h	2026-12-04 23:23:49.258790384 +0700
+@@ -105,8 +105,12 @@
+ 
+ typedef struct {
+ 	zend_ptr_stack free_links;
++	bool reset_ok;
++	time_t last_reset_time;
+ } mysqli_plist_entry;
+ 
++enum_func_status php_mysqli_send_reset_connection(MYSQLND_CONN_DATA *conn);
++
+ #ifdef PHP_WIN32
+ #define PHP_MYSQLI_API __declspec(dllexport)
+ #ifndef L64
+@@ -253,6 +257,7 @@
+ 	char				*error_msg;
+ 	zend_long			report_mode;
+ 	bool 				rollback_on_cached_plink;
++	bool 				persistent_reset;
+ ZEND_END_MODULE_GLOBALS(mysqli)
+ 
+ #define MyG(v) ZEND_MODULE_GLOBALS_ACCESSOR(mysqli, v)
+--- a/ext/mysqli/mysqli.c	2026-12-04 03:31:10.476897417 +0700
++++ b/ext/mysqli/mysqli.c	2026-12-04 23:23:49.261790412 +0700
+@@ -430,6 +430,7 @@
+ 	STD_PHP_INI_ENTRY_EX("mysqli.max_persistent",		"-1",	PHP_INI_SYSTEM,		OnUpdateLong,		max_persistent,		zend_mysqli_globals,		mysqli_globals,	display_link_numbers)
+ 	STD_PHP_INI_BOOLEAN("mysqli.allow_persistent",		"1",	PHP_INI_SYSTEM,		OnUpdateBool,		allow_persistent,	zend_mysqli_globals,		mysqli_globals)
+ 	STD_PHP_INI_BOOLEAN("mysqli.rollback_on_cached_plink",	"0",PHP_INI_SYSTEM,		OnUpdateBool,		rollback_on_cached_plink,	zend_mysqli_globals,		mysqli_globals)
++	STD_PHP_INI_BOOLEAN("mysqli.persistent_reset",	"0",PHP_INI_SYSTEM,		OnUpdateBool,		persistent_reset,	zend_mysqli_globals,		mysqli_globals)
+ 	STD_PHP_INI_ENTRY("mysqli.default_host",			NULL,	PHP_INI_ALL,		OnUpdateString,		default_host,		zend_mysqli_globals,		mysqli_globals)
+ 	STD_PHP_INI_ENTRY("mysqli.default_user",			NULL,	PHP_INI_ALL,		OnUpdateString,		default_user,		zend_mysqli_globals,		mysqli_globals)
+ 	STD_PHP_INI_ENTRY("mysqli.default_pw",				NULL,	PHP_INI_ALL,		OnUpdateString,		default_pw,			zend_mysqli_globals,		mysqli_globals)
+--- a/ext/mysqli/mysqli_api.c	2026-12-04 03:31:10.476897417 +0700
++++ b/ext/mysqli/mysqli_api.c	2026-12-04 23:23:49.266790457 +0700
+@@ -230,6 +230,33 @@
+ }
+ /* }}} */
+ 
++#ifndef PHP_WIN32
++#include <poll.h>
++#endif
++
++/* Send COM_RESET_CONNECTION (0x1f) to wipe @user_vars, TEMPORARY TABLEs, open txns/locks,
++ * session vars, prepared statements, and LAST_INSERT_ID() for strict shared-nothing isolation. */
++enum_func_status php_mysqli_send_reset_connection(MYSQLND_CONN_DATA *conn)
++{
++	if (!conn || !conn->payload_decoder_factory || conn->state.state != CONN_READY) {
++		return FAIL;
++	}
++	enum_func_status ret = conn->payload_decoder_factory->m.send_command(
++		conn->payload_decoder_factory, COM_RESET_CONNECTION, NULL, 0, TRUE,
++		&conn->state, conn->error_info, conn->upsert_status, conn->stats,
++		conn->m->send_close, conn);
++	if (PASS == ret) {
++		ret = conn->payload_decoder_factory->m.send_command_handle_response(
++			conn->payload_decoder_factory, PROT_OK_PACKET, TRUE, COM_RESET_CONNECTION, TRUE,
++			conn->error_info, conn->upsert_status, &conn->last_message);
++	}
++	if (PASS == ret && conn->upsert_status) {
++		conn->upsert_status->affected_rows = 0;
++		conn->upsert_status->last_insert_id = 0;
++	}
++	return ret;
++}
++
+ /* {{{ php_mysqli_close */
+ void php_mysqli_close(MY_MYSQL * mysql, int close_type, int resource_status)
+ {
+@@ -244,15 +271,31 @@
+ 		if ((le = zend_hash_find_ptr(&EG(persistent_list), mysql->hash_key)) != NULL) {
+ 			if (le->type == php_le_pmysqli()) {
+ 				mysqli_plist_entry *plist = (mysqli_plist_entry *) le->ptr;
+-				mysqlnd_end_psession(mysql->mysql);
+-
+-				if (MyG(rollback_on_cached_plink) &&
+-					FAIL == mysqlnd_rollback(mysql->mysql, TRANS_COR_NO_OPT, NULL))
+-				{
+-					mysqli_close(mysql->mysql, close_type);
++				if (MyG(persistent_reset)) {
++					enum_func_status reset_ret = (mysql->mysql && mysql->mysql->data)
++						? php_mysqli_send_reset_connection(mysql->mysql->data)
++						: FAIL;
++					mysqlnd_end_psession(mysql->mysql);
++					if (FAIL == reset_ret) {
++						plist->reset_ok = false;
++						mysqli_close(mysql->mysql, close_type);
++					} else {
++						zend_ptr_stack_push(&plist->free_links, mysql->mysql);
++						MyG(num_inactive_persistent)++;
++						plist->reset_ok = true;
++						plist->last_reset_time = time(NULL);
++					}
+ 				} else {
+-					zend_ptr_stack_push(&plist->free_links, mysql->mysql);
+-					MyG(num_inactive_persistent)++;
++					mysqlnd_end_psession(mysql->mysql);
++
++					if (MyG(rollback_on_cached_plink) &&
++						FAIL == mysqlnd_rollback(mysql->mysql, TRANS_COR_NO_OPT, NULL))
++					{
++						mysqli_close(mysql->mysql, close_type);
++					} else {
++						zend_ptr_stack_push(&plist->free_links, mysql->mysql);
++						MyG(num_inactive_persistent)++;
++					}
+ 				}
+ 				MyG(num_active_persistent)--;
+ 			}
+--- a/ext/mysqli/mysqli_nonapi.c	2026-12-04 03:31:10.476897417 +0700
++++ b/ext/mysqli/mysqli_nonapi.c	2026-12-04 23:23:49.269790484 +0700
+@@ -24,6 +24,9 @@
+ 
+ #include "php.h"
+ #include "zend_smart_str.h"
++#ifndef PHP_WIN32
++#include <poll.h>
++#endif
+ #include "php_mysqli_structs.h"
+ #include "mysqli_priv.h"
+ #define ERROR_ARG_POS(arg_num) (hasThis() ? (arg_num-1) : (arg_num))
+@@ -169,11 +172,37 @@
+ 							MyG(num_inactive_persistent)--;
+ 							/* reset variables */
+ 
++							bool reused_ok = false;
++							if (MyG(persistent_reset) && mysql->mysql && mysql->mysql->data) {
++								MYSQLND_CONN_DATA *conn = mysql->mysql->data;
++#ifndef PHP_WIN32
++								if (plist->reset_ok && (time(NULL) - plist->last_reset_time) <= 2 && conn->vio && conn->vio->data) {
++									php_stream *netstream = conn->vio->data->m.get_stream(conn->vio);
++									int fd = -1;
++									if (netstream && php_stream_cast(netstream, PHP_STREAM_AS_FD_FOR_SELECT | PHP_STREAM_CAST_INTERNAL, (void *)&fd, 1) == SUCCESS && fd >= 0) {
++										struct pollfd pfd;
++										pfd.fd = fd;
++										pfd.events = POLLIN | POLLERR | POLLHUP;
++										pfd.revents = 0;
++										if (poll(&pfd, 1, 0) == 0) {
++											plist->reset_ok = false;
++											reused_ok = true;
++										}
++									}
++								}
++#endif
++								if (!reused_ok) {
++									plist->reset_ok = false;
++									reused_ok = (PASS == php_mysqli_send_reset_connection(conn));
++								}
++							} else {
+ #ifndef MYSQLI_NO_CHANGE_USER_ON_PCONNECT
+-							if (!mysqli_change_user_silent(mysql->mysql, username, passwd, dbname, passwd_len)) {
++								reused_ok = !mysqli_change_user_silent(mysql->mysql, username, passwd, dbname, passwd_len);
+ #else
+-							if (!mysql_ping(mysql->mysql)) {
++								reused_ok = !mysql_ping(mysql->mysql);
+ #endif
++							}
++							if (reused_ok) {
+ 								mysqlnd_restart_psession(mysql->mysql);
+ 								MyG(num_active_persistent)++;
+ 

@@ -1,0 +1,111 @@
+name: php-fpm-fastboot CI (NTS + ZTS + PHPT + Gates)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+env:
+  PHP_VERSION: "8.4.28"
+
+jobs:
+  patch-hygiene-audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Triple Audit on active patches (0 hardcode, 0 checkpoint tags, 0 banners)
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          patches = [
+              'patches/php84/autobind.patch',
+              'patches/php87/autobind.patch',
+              'patches/php84/pdo_persistent_reset.patch',
+              'patches/php84/mysqli_persistent_reset.patch',
+              'patches/php84/unified_stack.patch',
+          ]
+          hardcode_re = re.compile(r'Composer|ClassLoader|prefixDirsPsr4|classMap|Illuminate|Symfony|WordPress', re.I)
+          ck_re = re.compile(r'\bCK[0-9]{2}\b|\bck[0-9]{2}\b')
+          banner_re = re.compile(r'====')
+          for rel in patches:
+              added = '\n'.join(ln[1:] for ln in Path(rel).read_text().splitlines() if ln.startswith('+') and not ln.startswith('+++'))
+              assert not hardcode_re.findall(added), f'Hardcoded framework string in {rel}'
+              assert not ck_re.findall(added), f'Checkpoint marker in {rel}'
+              assert not banner_re.findall(added), f'Banner comment in {rel}'
+              print(f'PASS: {rel}')
+          PY
+
+  build-and-test-nts:
+    runs-on: ubuntu-24.04
+    needs: patch-hygiene-audit
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            autoconf bison build-essential clang curl pkg-config re2c \
+            libxml2-dev libsqlite3-dev libssl-dev libcurl4-openssl-dev \
+            libonig-dev libzip-dev zlib1g-dev
+      - name: Download PHP ${{ env.PHP_VERSION }} source
+        run: |
+          curl -fsSL "https://www.php.net/distributions/php-${PHP_VERSION}.tar.xz" -o php.tar.xz
+          tar -xf php.tar.xz
+          cp -a "php-${PHP_VERSION}" php-stock
+          mv "php-${PHP_VERSION}" php-unified
+      - name: Dry-run verify standalone patches & apply Unified Stack
+        run: |
+          patch -d php-stock -p1 --dry-run -i "$PWD/patches/php84/autobind.patch"
+          patch -d php-stock -p1 --dry-run -i "$PWD/patches/php84/pdo_persistent_reset.patch"
+          patch -d php-stock -p1 --dry-run -i "$PWD/patches/php84/mysqli_persistent_reset.patch"
+          patch -d php-unified -p1 -i "$PWD/patches/php84/unified_stack.patch"
+      - name: Build Stock & Unified NTS PHP-FPM + CLI
+        run: |
+          COMMON_FLAGS="--enable-fpm --enable-opcache --enable-mbstring --enable-intl=no --with-openssl --with-zlib --with-curl --with-pdo-mysql=mysqlnd --with-mysqli=mysqlnd --with-sqlite3 --with-pdo-sqlite --enable-dom --enable-xml"
+          (cd php-stock && CC=clang ./configure --prefix="$PWD/../inst-stock" $COMMON_FLAGS && make -j"$(nproc)" install)
+          (cd php-unified && CC=clang ./configure --prefix="$PWD/../inst-unified" $COMMON_FLAGS && make -j"$(nproc)" install)
+      - name: Run Official PHPT (ext/opcache + ext/spl + ext/standard/tests/dir) with Auto-Bind ON
+        run: |
+          ./inst-unified/bin/php php-unified/run-tests.php -q -j"$(nproc)" \
+            -p "$PWD/inst-unified/bin/php" \
+            -d zend_extension=opcache.so -d opcache.enable_cli=1 -d opcache.autobind=1 -d opcache.memory_consumption=128 \
+            php-unified/ext/opcache/tests php-unified/ext/spl/tests php-unified/ext/standard/tests/dir
+      - name: Run Soundness & Snapshot Lifecycle Gates
+        run: |
+          python3 verification/verify_gates.py \
+            --stock-fpm "$PWD/inst-stock/sbin/php-fpm" \
+            --target-fpm "$PWD/inst-unified/sbin/php-fpm" \
+            --composer-classloader "" \
+            --expect-pass
+      - name: Run Differential Stock-vs-Snapshot PHPT Harness (incl. CLEAN)
+        run: |
+          python3 verification/verify_diff_phpt_snapshot.py \
+            --php-src "$PWD/php-stock" \
+            --stock-fpm "$PWD/inst-stock/sbin/php-fpm" \
+            --snap-fpm "$PWD/inst-unified/sbin/php-fpm" \
+            --per-suite 15
+
+  build-verify-zts:
+    runs-on: ubuntu-24.04
+    needs: patch-hygiene-audit
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            autoconf bison build-essential clang curl pkg-config re2c \
+            libxml2-dev libsqlite3-dev libssl-dev zlib1g-dev
+      - name: Download PHP ${{ env.PHP_VERSION }}, apply Unified patch & compile ZTS
+        run: |
+          curl -fsSL "https://www.php.net/distributions/php-${PHP_VERSION}.tar.xz" -o php.tar.xz
+          tar -xf php.tar.xz
+          mv "php-${PHP_VERSION}" php-zts
+          patch -d php-zts -p1 -i "$PWD/patches/php84/unified_stack.patch"
+          cd php-zts
+          CC=clang ./configure --prefix="$PWD/../inst-zts" --enable-zts --enable-fpm --enable-opcache --with-openssl --with-zlib --with-sqlite3 --with-pdo-sqlite
+          make -j"$(nproc)" install
+          ../inst-zts/bin/php -v
+          ../inst-zts/bin/php -d zend_extension=opcache.so -d opcache.enable_cli=1 -d opcache.autobind=1 -r 'echo "ZTS_SAFE_OK\n";'

@@ -1,0 +1,1998 @@
+--- a/Zend/zend_virtual_cwd.h	2026-12-04 03:31:10.095893965 +0700
++++ b/Zend/zend_virtual_cwd.h	2026-12-05 10:50:36.388793646 +0700
+@@ -177,6 +177,7 @@
+ CWD_API void virtual_cwd_deactivate(void);
+ CWD_API char *virtual_getcwd_ex(size_t *length);
+ CWD_API char *virtual_getcwd(char *buf, size_t size);
++extern CWD_API uint64_t zend_cwd_epoch;
+ CWD_API zend_result virtual_chdir(const char *path);
+ CWD_API int virtual_chdir_file(const char *path, int (*p_chdir)(const char *path));
+ CWD_API int virtual_filepath(const char *path, char **filepath);
+--- a/Zend/zend_virtual_cwd.c	2026-12-04 03:31:10.095893965 +0700
++++ b/Zend/zend_virtual_cwd.c	2026-12-05 10:50:36.389793653 +0700
+@@ -288,6 +288,8 @@
+ /* }}} */
+ 
+ /* Same semantics as UNIX getcwd() */
++CWD_API uint64_t zend_cwd_epoch = 1;
++
+ CWD_API char *virtual_getcwd(char *buf, size_t size) /* {{{ */
+ {
+ 	size_t length;
+--- a/ext/standard/dir.c	2026-12-04 03:31:10.751899908 +0700
++++ b/ext/standard/dir.c	2026-12-05 10:50:36.389793653 +0700
+@@ -225,6 +225,7 @@
+ 		php_error_docref(NULL, E_WARNING, "%s (errno %d)", strerror(errno), errno);
+ 		RETURN_FALSE;
+ 	}
++	zend_cwd_epoch++;
+ 
+ 	RETURN_TRUE;
+ }
+@@ -251,6 +252,7 @@
+ 		php_error_docref(NULL, E_WARNING, "%s (errno %d)", strerror(errno), errno);
+ 		RETURN_FALSE;
+ 	}
++	zend_cwd_epoch++;
+ 
+ 	if (BG(CurrentStatFile) && !IS_ABSOLUTE_PATH(ZSTR_VAL(BG(CurrentStatFile)), ZSTR_LEN(BG(CurrentStatFile)))) {
+ 		zend_string_release(BG(CurrentStatFile));
+--- a/ext/opcache/ZendAccelerator.h	2026-12-04 03:31:10.501897643 +0700
++++ b/ext/opcache/ZendAccelerator.h	2026-12-05 10:50:36.389793653 +0700
+@@ -155,6 +155,7 @@
+ 	bool      record_warnings;
+ 	bool      protect_memory;
+ 	bool      file_override_enabled;
++	bool      autobind;
+ 	bool      enable_cli;
+ 	bool      validate_permission;
+ #ifndef ZEND_WIN32
+--- a/ext/opcache/zend_accelerator_module.c	2026-12-04 03:31:10.545898042 +0700
++++ b/ext/opcache/zend_accelerator_module.c	2026-12-05 10:50:36.389793653 +0700
+@@ -315,6 +315,7 @@
+ 	STD_PHP_INI_ENTRY("opcache.optimization_level"    , DEFAULT_OPTIMIZATION_LEVEL , PHP_INI_SYSTEM, OnUpdateLong, accel_directives.optimization_level,   zend_accel_globals, accel_globals)
+ 	STD_PHP_INI_ENTRY("opcache.opt_debug_level"       , "0"      , PHP_INI_SYSTEM, OnUpdateLong,             accel_directives.opt_debug_level,            zend_accel_globals, accel_globals)
+ 	STD_PHP_INI_BOOLEAN("opcache.enable_file_override"	, "0"   , PHP_INI_SYSTEM, OnUpdateBool,              accel_directives.file_override_enabled,     zend_accel_globals, accel_globals)
++	STD_PHP_INI_BOOLEAN("opcache.autobind"              , "0"   , PHP_INI_SYSTEM, OnUpdateBool,              accel_directives.autobind,                  zend_accel_globals, accel_globals)
+ 	STD_PHP_INI_BOOLEAN("opcache.enable_cli"             , "0"   , PHP_INI_SYSTEM, OnUpdateBool,              accel_directives.enable_cli,                zend_accel_globals, accel_globals)
+ 	STD_PHP_INI_ENTRY("opcache.error_log"                , ""    , PHP_INI_SYSTEM, OnUpdateString,	         accel_directives.error_log,                 zend_accel_globals, accel_globals)
+ 	STD_PHP_INI_ENTRY("opcache.restrict_api"             , ""    , PHP_INI_SYSTEM, OnUpdateString,	         accel_directives.restrict_api,              zend_accel_globals, accel_globals)
+@@ -828,6 +829,7 @@
+ 	add_assoc_bool(&directives,   "opcache.save_comments",          ZCG(accel_directives).save_comments);
+ 	add_assoc_bool(&directives,   "opcache.record_warnings",        ZCG(accel_directives).record_warnings);
+ 	add_assoc_bool(&directives,   "opcache.enable_file_override",   ZCG(accel_directives).file_override_enabled);
++	add_assoc_bool(&directives,   "opcache.autobind",               ZCG(accel_directives).autobind);
+ 	add_assoc_long(&directives, 	 "opcache.optimization_level",     ZCG(accel_directives).optimization_level);
+ 
+ #ifndef ZEND_WIN32
+--- a/ext/opcache/ZendAccelerator.c	2026-12-04 03:31:10.501897643 +0700
++++ b/ext/opcache/ZendAccelerator.c	2026-12-05 10:50:36.394793684 +0700
+@@ -1188,6 +1188,34 @@
+ 	return ret;
+ }
+ 
++#ifndef ZTS
++#define ACCEL_AUTOBIND_MAX_DEPTH 32
++typedef struct _accel_autobind_frame {
++	zend_persistent_script *ps;
++	uint32_t count;
++	uint32_t nested_calls;
++	bool has_pre_sig;
++	uint64_t pre_sig;
++	uint32_t pre_funcs;
++	uint32_t pre_consts;
++	uint32_t pre_sym;
++} accel_autobind_frame;
++static accel_autobind_frame accel_autobind_frames[ACCEL_AUTOBIND_MAX_DEPTH];
++static int accel_autobind_depth = 0;
++#endif
++
++static zend_always_inline zend_op_array *accel_autobind_record_load(zend_persistent_script *ps, bool from_shm)
++{
++#ifndef ZTS
++	if (accel_autobind_depth > 0 && accel_autobind_depth <= ACCEL_AUTOBIND_MAX_DEPTH && from_shm && ps) {
++		accel_autobind_frame *fr = &accel_autobind_frames[accel_autobind_depth - 1];
++		fr->count++;
++		fr->ps = ps;
++	}
++#endif
++	return zend_accel_load_script(ps, from_shm);
++}
++
+ zend_result validate_timestamp_and_record(zend_persistent_script *persistent_script, zend_file_handle *file_handle)
+ {
+ 	if (persistent_script->timestamp == 0) {
+@@ -1979,7 +2007,7 @@
+ 			zend_accel_set_auto_globals(persistent_script->ping_auto_globals_mask & ~ZCG(auto_globals_mask));
+ 		}
+ 
+-		return zend_accel_load_script(persistent_script, 1);
++		return accel_autobind_record_load(persistent_script, 1);
+ 	}
+ 
+ 	persistent_script = opcache_compile_file(file_handle, type, &op_array);
+@@ -1987,7 +2015,7 @@
+ 	if (persistent_script) {
+ 		from_memory = false;
+ 		persistent_script = cache_script_in_file_cache(persistent_script, &from_memory);
+-		return zend_accel_load_script(persistent_script, from_memory);
++		return accel_autobind_record_load(persistent_script, from_memory);
+ 	}
+ 
+ 	return op_array;
+@@ -2272,9 +2300,1684 @@
+ 		zend_accel_set_auto_globals(persistent_script->ping_auto_globals_mask & ~ZCG(auto_globals_mask));
+ 	}
+ 
+-	return zend_accel_load_script(persistent_script, from_shared_memory);
++	return accel_autobind_record_load(persistent_script, from_shared_memory);
++}
++
++#include "ext/spl/php_spl.h"
++#include "Zend/zend_observer.h"
++#include "Zend/zend_closures.h"
++#include "Zend/zend_frameless_function.h"
++#include "Zend/zend_virtual_cwd.h"
++#include "Zend/zend_lazy_objects.h"
++
++#ifndef ZTS
++/* Auto-Bind and snapshot OPcache hooks require NTS single-threaded workers. */
++#define ACCEL_AUTOBIND_MAX_SIGS 64
++#define ACCEL_AUTOBIND_MAX_ENTRIES_PER_SIG 8192
++#define ACCEL_AUTOBIND_MAX_GUARD_PROPS 32
++#define ACCEL_AUTOBIND_MAX_STATIC_PROPS 8
++#define ACCEL_AUTOBIND_MAX_UNDEF_FNS 32
++#define ACCEL_AUTOBIND_MAX_CHECKED_CONSTS 8
++#define ACCEL_AUTOBIND_MAX_ARRAY_DEPTH 16
++#define ACCEL_AUTOBIND_MAX_VERIFY_DEPTH 4
++#define ACCEL_AUTOBIND_REQ_SLOTS 4
++
++typedef struct _accel_autobind_entry {
++	zend_persistent_script *ps;
++	uint64_t sig;
++	uint64_t shm_epoch;
++	time_t restart_time;
++	zend_class_entry *single_triv_ce;
++	zend_string *single_triv_key;
++	const zend_op *single_decl_op;
++	bool trivially_linked;
++} accel_autobind_entry;
++
++typedef struct _accel_autobind_purity_info {
++	const zend_op *opcodes;
++	const zend_class_entry *ce;
++	bool pure;
++	bool uses_cwd;
++	bool uses_include_path;
++	bool has_user_fn_calls;
++	uint8_t n_static_props;
++	uint8_t n_undef_fns;
++	uint8_t n_checked_consts;
++	bool static_prop_use_called[ACCEL_AUTOBIND_MAX_STATIC_PROPS];
++	zend_string *static_props[ACCEL_AUTOBIND_MAX_STATIC_PROPS];
++	zend_string *undef_fns[ACCEL_AUTOBIND_MAX_UNDEF_FNS];
++	zend_string *checked_consts[ACCEL_AUTOBIND_MAX_CHECKED_CONSTS];
++} accel_autobind_purity_info;
++
++typedef struct _accel_autobind_prop_guard {
++	uint8_t type;
++	union {
++		HashTable *arr;
++		zend_string *str;
++		zend_long lval;
++		double dval;
++		struct {
++			zend_object *obj;
++			uint32_t handle;
++			const zend_op *opcodes;
++		} closure;
++	} u;
++} accel_autobind_prop_guard;
++
++typedef struct _accel_autobind_req_slot {
++	zend_object *obj;
++	uint32_t obj_handle;
++	zend_class_entry *obj_ce;
++	const zend_function *fn;
++	const accel_autobind_purity_info *pinfo;
++	uint64_t prefix;
++	uint64_t sig;
++	HashTable *sub;
++	uint32_t nguards;
++	uint8_t n_sguards;
++	uint8_t checked_const_mask;
++	uint32_t func_table_used;
++	uint32_t const_table_used;
++	uint32_t mod_ini_cnt;
++	uint64_t cwd_epoch;
++	const char *inc_path_ptr;
++	uint64_t inc_path_hash;
++	size_t cwd_len;
++	char cwd_buf[MAXPATHLEN];
++	accel_autobind_prop_guard guards[ACCEL_AUTOBIND_MAX_GUARD_PROPS];
++	const zend_class_entry *sguard_ces[ACCEL_AUTOBIND_MAX_STATIC_PROPS];
++	uint32_t sguard_offsets[ACCEL_AUTOBIND_MAX_STATIC_PROPS];
++	accel_autobind_prop_guard sguards[ACCEL_AUTOBIND_MAX_STATIC_PROPS];
++} accel_autobind_req_slot;
++
++static int accel_autobind_enabled = -1;
++static HashTable accel_autobind_sig_caches;
++static HashTable accel_autobind_purity_cache; /* (uintptr_t)opcodes -> accel_autobind_purity_info* */
++static HashTable accel_autobind_imm_arr_hashes; /* (uintptr_t)immutable_ht -> exact recursive hash | 1 */
++static bool accel_autobind_cache_inited = false;
++static uint64_t accel_autobind_cache_epoch = 0;
++static time_t accel_autobind_cache_restart_time = 0;
++
++static accel_autobind_req_slot accel_autobind_req_slots[ACCEL_AUTOBIND_REQ_SLOTS];
++static uint32_t accel_autobind_req_slot_count = 0;
++static uint32_t accel_autobind_req_slot_next = 0;
++
++static uint64_t accel_autobind_stat_hits = 0;
++static uint64_t accel_autobind_stat_misses = 0;
++static uint64_t accel_autobind_stat_learns = 0;
++static uint64_t accel_autobind_stat_invalidations = 0;
++static uint64_t accel_autobind_stat_trivial = 0;
++static uint64_t accel_autobind_stat_direct_link = 0;
++static uint64_t accel_autobind_stat_impure = 0;
++
++static void accel_autobind_release_guard(accel_autobind_prop_guard *g)
++{
++	if (g->type == IS_ARRAY && g->u.arr) {
++		zend_array_release(g->u.arr);
++		g->u.arr = NULL;
++	} else if (g->type == IS_STRING && g->u.str) {
++		zend_string_release(g->u.str);
++		g->u.str = NULL;
++	}
++	g->type = IS_UNDEF;
++}
++
++static void accel_autobind_release_slot(accel_autobind_req_slot *sl, bool release_refs)
++{
++	if (release_refs) {
++		for (uint32_t i = 0; i < sl->nguards; i++) {
++			accel_autobind_release_guard(&sl->guards[i]);
++		}
++		for (uint8_t i = 0; i < sl->n_sguards; i++) {
++			accel_autobind_release_guard(&sl->sguards[i]);
++		}
++	}
++	sl->obj = NULL;
++	sl->obj_handle = 0;
++	sl->obj_ce = NULL;
++	sl->fn = NULL;
++	sl->pinfo = NULL;
++	sl->sub = NULL;
++	sl->nguards = 0;
++	sl->n_sguards = 0;
++	sl->checked_const_mask = 0;
++	sl->func_table_used = 0;
++	sl->const_table_used = 0;
++	sl->mod_ini_cnt = 0;
++	sl->cwd_epoch = 0;
++	sl->inc_path_ptr = NULL;
++	sl->inc_path_hash = 0;
++	sl->cwd_len = 0;
++}
++
++static void accel_autobind_reset_req_cache(bool release_refs)
++{
++	for (uint32_t s = 0; s < ACCEL_AUTOBIND_REQ_SLOTS; s++) {
++		accel_autobind_release_slot(&accel_autobind_req_slots[s], release_refs);
++	}
++	accel_autobind_req_slot_count = 0;
++	accel_autobind_req_slot_next = 0;
++}
++
++static void accel_autobind_entry_dtor(zval *zv)
++{
++	accel_autobind_entry *ent = Z_PTR_P(zv);
++	if (ent) {
++		pefree(ent, 1);
++	}
++}
++
++static void accel_autobind_subtable_dtor(zval *zv)
++{
++	HashTable *ht = Z_PTR_P(zv);
++	if (ht) {
++		zend_hash_destroy(ht);
++		pefree(ht, 1);
++	}
++}
++
++static void accel_autobind_purity_info_free(accel_autobind_purity_info *info)
++{
++	if (!info) return;
++	for (uint8_t i = 0; i < info->n_static_props; i++) {
++		if (info->static_props[i]) zend_string_release_ex(info->static_props[i], 1);
++	}
++	for (uint8_t i = 0; i < info->n_undef_fns; i++) {
++		if (info->undef_fns[i]) zend_string_release_ex(info->undef_fns[i], 1);
++	}
++	for (uint8_t i = 0; i < info->n_checked_consts; i++) {
++		if (info->checked_consts[i]) zend_string_release_ex(info->checked_consts[i], 1);
++	}
++	pefree(info, 1);
++}
++
++static void accel_autobind_purity_dtor(zval *zv)
++{
++	accel_autobind_purity_info_free(Z_PTR_P(zv));
++}
++
++static zend_always_inline uint64_t accel_autobind_shm_epoch(void)
++{
++	return (uint64_t)ZCSG(oom_restarts)
++		+ (uint64_t)ZCSG(hash_restarts)
++		+ (uint64_t)ZCSG(manual_restarts);
++}
++
++static void accel_autobind_check_epoch(bool release_refs)
++{
++	uint64_t cur_epoch = accel_autobind_shm_epoch();
++	time_t cur_rt = ZCSG(last_restart_time);
++	if (UNEXPECTED(cur_epoch != accel_autobind_cache_epoch || cur_rt != accel_autobind_cache_restart_time)) {
++		accel_autobind_reset_req_cache(release_refs);
++		if (accel_autobind_cache_inited) {
++			zend_hash_clean(&accel_autobind_sig_caches);
++			zend_hash_clean(&accel_autobind_purity_cache);
++			zend_hash_clean(&accel_autobind_imm_arr_hashes);
++		}
++		accel_autobind_cache_epoch = cur_epoch;
++		accel_autobind_cache_restart_time = cur_rt;
++		accel_autobind_stat_invalidations++;
++	}
++}
++
++static void accel_autobind_init(void)
++{
++	if (accel_autobind_enabled >= 0) return;
++	accel_autobind_enabled = ZCG(accel_directives).autobind ? 1 : 0;
++	if (accel_autobind_enabled > 0 && !accel_autobind_cache_inited) {
++		zend_hash_init(&accel_autobind_sig_caches, 16, NULL, accel_autobind_subtable_dtor, 1);
++		zend_hash_init(&accel_autobind_purity_cache, 16, NULL, accel_autobind_purity_dtor, 1);
++		zend_hash_init(&accel_autobind_imm_arr_hashes, 64, NULL, NULL, 1);
++		accel_autobind_cache_inited = true;
++		accel_autobind_cache_epoch = accel_autobind_shm_epoch();
++		accel_autobind_cache_restart_time = ZCSG(last_restart_time);
++	}
++}
++
++static void accel_autobind_dump_stats(void)
++{
++	const char *sf = getenv("OPCACHE_AUTOBIND_STAT");
++	if (sf && *sf && accel_autobind_enabled > 0) {
++		uint32_t total_entries = 0;
++		if (accel_autobind_cache_inited) {
++			HashTable *sub;
++			ZEND_HASH_FOREACH_PTR(&accel_autobind_sig_caches, sub) {
++				total_entries += zend_hash_num_elements(sub);
++			} ZEND_HASH_FOREACH_END();
++		}
++		FILE *f = fopen(sf, "w");
++		if (f) {
++			fprintf(f, "hits=%lu misses=%lu learns=%lu inv=%lu triv=%lu direct_link=%lu impure=%lu sigs=%u entries=%u\n",
++				(unsigned long)accel_autobind_stat_hits, (unsigned long)accel_autobind_stat_misses,
++				(unsigned long)accel_autobind_stat_learns, (unsigned long)accel_autobind_stat_invalidations,
++				(unsigned long)accel_autobind_stat_trivial, (unsigned long)accel_autobind_stat_direct_link,
++				(unsigned long)accel_autobind_stat_impure,
++				accel_autobind_cache_inited ? zend_hash_num_elements(&accel_autobind_sig_caches) : 0,
++				total_entries);
++			fclose(f);
++		}
++	}
++}
++
++static void accel_autobind_shutdown(void)
++{
++	accel_autobind_dump_stats();
++	accel_autobind_reset_req_cache(false);
++	if (accel_autobind_cache_inited) {
++		zend_hash_destroy(&accel_autobind_sig_caches);
++		zend_hash_destroy(&accel_autobind_purity_cache);
++		zend_hash_destroy(&accel_autobind_imm_arr_hashes);
++		accel_autobind_cache_inited = false;
++	}
++	php_spl_autoload_fast_hook = NULL;
++	php_spl_autoload_before_hook = NULL;
++	php_spl_autoload_after_hook = NULL;
++}
++
++static zend_always_inline uint64_t accel_autobind_fnv_u64(uint64_t h, uint64_t v)
++{
++	h ^= v;
++	h *= UINT64_C(1099511628211);
++	return h;
++}
++
++static zend_always_inline uint64_t accel_autobind_fnv_str(uint64_t h, const char *s, size_t len)
++{
++	for (size_t i = 0; i < len; i++) {
++		h ^= (unsigned char)s[i];
++		h *= UINT64_C(1099511628211);
++	}
++	return h;
++}
++
++static zend_always_inline zend_ulong accel_autobind_purity_key(const zend_op *opcodes, const zend_class_entry *ce)
++{
++	uint64_t h = UINT64_C(14695981039346656037);
++	h = accel_autobind_fnv_u64(h, (uint64_t)(uintptr_t)opcodes);
++	h = accel_autobind_fnv_u64(h, (uint64_t)(uintptr_t)ce);
++	return (zend_ulong)h;
++}
++
++static bool accel_autobind_add_static_prop(accel_autobind_purity_info *info, const zend_string *s, bool use_called)
++{
++	for (uint8_t i = 0; i < info->n_static_props; i++) {
++		if (info->static_prop_use_called[i] == use_called && zend_string_equals(info->static_props[i], s)) {
++			return true;
++		}
++	}
++	if (info->n_static_props >= ACCEL_AUTOBIND_MAX_STATIC_PROPS) {
++		return false;
++	}
++	info->static_prop_use_called[info->n_static_props] = use_called;
++	info->static_props[info->n_static_props] = zend_string_init(ZSTR_VAL(s), ZSTR_LEN(s), 1);
++	info->n_static_props++;
++	return true;
++}
++
++static bool accel_autobind_add_tracked_str(zend_string **arr, uint8_t *count, uint8_t max_n, const zend_string *s)
++{
++	for (uint8_t i = 0; i < *count; i++) {
++		if (zend_string_equals(arr[i], s)) {
++			return true;
++		}
++	}
++	if (*count >= max_n) {
++		return false;
++	}
++	arr[(*count)++] = zend_string_init(ZSTR_VAL(s), ZSTR_LEN(s), 1);
++	return true;
++}
++
++static bool accel_autobind_is_pure_builtin(const zend_string *lc_name, accel_autobind_purity_info *info)
++{
++	const char *s = ZSTR_VAL(lc_name);
++	size_t len = ZSTR_LEN(lc_name);
++
++	switch (len) {
++		case 4:
++			return memcmp(s, "trim", 4) == 0;
++		case 5:
++			return memcmp(s, "strtr", 5) == 0 || memcmp(s, "ltrim", 5) == 0
++				|| memcmp(s, "rtrim", 5) == 0 || memcmp(s, "count", 5) == 0;
++		case 6:
++			return memcmp(s, "strlen", 6) == 0 || memcmp(s, "strpos", 6) == 0
++				|| memcmp(s, "substr", 6) == 0 || memcmp(s, "strcmp", 6) == 0
++				|| memcmp(s, "is_int", 6) == 0;
++		case 7:
++			if (memcmp(s, "is_file", 7) == 0) { info->uses_cwd = true; return true; }
++			return memcmp(s, "strrpos", 7) == 0 || memcmp(s, "stripos", 7) == 0
++				|| memcmp(s, "strncmp", 7) == 0 || memcmp(s, "explode", 7) == 0
++				|| memcmp(s, "implode", 7) == 0 || memcmp(s, "sprintf", 7) == 0
++				|| memcmp(s, "dirname", 7) == 0 || memcmp(s, "is_bool", 7) == 0
++				|| memcmp(s, "is_null", 7) == 0;
++		case 8:
++			if (memcmp(s, "realpath", 8) == 0) { info->uses_cwd = true; return true; }
++			return memcmp(s, "strripos", 8) == 0 || memcmp(s, "in_array", 8) == 0
++				|| memcmp(s, "is_array", 8) == 0 || memcmp(s, "basename", 8) == 0
++				|| memcmp(s, "pathinfo", 8) == 0;
++		case 9:
++			return memcmp(s, "is_string", 9) == 0;
++		case 10:
++			return memcmp(s, "strtolower", 10) == 0 || memcmp(s, "strtoupper", 10) == 0
++				|| memcmp(s, "strcasecmp", 10) == 0;
++		case 11:
++			if (memcmp(s, "file_exists", 11) == 0 || memcmp(s, "is_readable", 11) == 0) {
++				info->uses_cwd = true;
++				return true;
++			}
++			return memcmp(s, "str_replace", 11) == 0 || memcmp(s, "strncasecmp", 11) == 0;
++		case 12:
++			return memcmp(s, "str_ireplace", 12) == 0 || memcmp(s, "str_contains", 12) == 0;
++		case 13:
++			return memcmp(s, "str_ends_with", 13) == 0;
++		case 15:
++			return memcmp(s, "str_starts_with", 15) == 0;
++		case 16:
++			return memcmp(s, "array_key_exists", 16) == 0;
++		case 27:
++			if (memcmp(s, "stream_resolve_include_path", 27) == 0) {
++				info->uses_cwd = true;
++				info->uses_include_path = true;
++				return true;
++			}
++			return false;
++		default:
++			return false;
++	}
++}
++
++static bool accel_autobind_verify_op_array_pure(
++	const zend_op_array *oa,
++	const zend_class_entry *owner_ce,
++	accel_autobind_purity_info *info,
++	const zend_op_array **visited,
++	uint32_t depth);
++
++static bool accel_autobind_verify_fn_call(
++	const zend_op_array *oa,
++	uint32_t op_idx,
++	const zend_string *fname_lc,
++	const zend_string *fallback_lc,
++	accel_autobind_purity_info *info,
++	const zend_op_array **visited,
++	uint32_t depth)
++{
++	/* Handle defined('LITERAL_CONST') by tracking the constant's runtime existence. */
++	const zend_string *eff_name = fallback_lc ? fallback_lc : fname_lc;
++	if (zend_string_equals_literal(eff_name, "defined")) {
++		if (fallback_lc && zend_hash_exists(EG(function_table), (zend_string *)fname_lc)) {
++			return false;
++		}
++		if (op_idx + 2 >= oa->last) {
++			return false;
++		}
++		const zend_op *arg_op = &oa->opcodes[op_idx + 1];
++		if ((arg_op->opcode != ZEND_SEND_VAL && arg_op->opcode != ZEND_SEND_VAL_EX)
++			|| arg_op->op1_type != IS_CONST) {
++			return false;
++		}
++		zval *arg_zv = RT_CONSTANT(arg_op, arg_op->op1);
++		if (Z_TYPE_P(arg_zv) != IS_STRING) {
++			return false;
++		}
++		if (fallback_lc && !accel_autobind_add_tracked_str(info->undef_fns, &info->n_undef_fns, ACCEL_AUTOBIND_MAX_UNDEF_FNS, fname_lc)) {
++			return false;
++		}
++		return accel_autobind_add_tracked_str(info->checked_consts, &info->n_checked_consts, ACCEL_AUTOBIND_MAX_CHECKED_CONSTS, Z_STR_P(arg_zv));
++	}
++
++	/* Check namespaced override first when INIT_NS_FCALL_BY_NAME is used. */
++	zend_function *resolved = zend_hash_find_ptr(EG(function_table), (zend_string *)fname_lc);
++	if (!resolved && fallback_lc) {
++		if (!accel_autobind_add_tracked_str(info->undef_fns, &info->n_undef_fns, ACCEL_AUTOBIND_MAX_UNDEF_FNS, fname_lc)) {
++			return false;
++		}
++		resolved = zend_hash_find_ptr(EG(function_table), (zend_string *)fallback_lc);
++		if (accel_autobind_is_pure_builtin(fallback_lc, info)) {
++			return (resolved == NULL || resolved->type == ZEND_INTERNAL_FUNCTION);
++		}
++	} else if (!fallback_lc && accel_autobind_is_pure_builtin(fname_lc, info)) {
++		return (resolved == NULL || resolved->type == ZEND_INTERNAL_FUNCTION);
++	}
++
++	if (!resolved) {
++		/* Unloaded extension call (e.g. apcu_fetch without ext-apcu): cannot run without throwing Error. */
++		if (!accel_autobind_add_tracked_str(info->undef_fns, &info->n_undef_fns, ACCEL_AUTOBIND_MAX_UNDEF_FNS, eff_name)) {
++			return false;
++		}
++		return true;
++	}
++
++	if (resolved->type == ZEND_USER_FUNCTION) {
++		info->has_user_fn_calls = true;
++		return accel_autobind_verify_op_array_pure(&resolved->op_array, NULL, info, visited, depth + 1);
++	}
++
++	return false;
++}
++
++/* Conservative allowlist purity verifier: declines anything not provably pure. */
++static bool accel_autobind_verify_op_array_pure(
++	const zend_op_array *oa,
++	const zend_class_entry *owner_ce,
++	accel_autobind_purity_info *info,
++	const zend_op_array **visited,
++	uint32_t depth)
++{
++	if (!oa || !oa->opcodes || oa->last == 0 || depth > ACCEL_AUTOBIND_MAX_VERIFY_DEPTH) {
++		return false;
++	}
++	for (uint32_t d = 0; d < depth; d++) {
++		if (visited[d] == oa) {
++			return false;
++		}
++	}
++	visited[depth] = oa;
++
++	for (uint32_t i = 0; i < oa->last; i++) {
++		const zend_op *op = &oa->opcodes[i];
++		switch (op->opcode) {
++			case ZEND_NOP:
++			case ZEND_EXT_STMT:
++			case ZEND_EXT_FCALL_BEGIN:
++			case ZEND_EXT_FCALL_END:
++			case ZEND_TICKS:
++			case ZEND_OP_DATA:
++			case ZEND_RECV:
++			case ZEND_RECV_INIT:
++			case ZEND_RECV_VARIADIC:
++			case ZEND_VERIFY_RETURN_TYPE:
++			case ZEND_VERIFY_NEVER_TYPE:
++			case ZEND_RETURN:
++			case ZEND_RETURN_BY_REF:
++			case ZEND_JMP:
++			case ZEND_JMPZ:
++			case ZEND_JMPNZ:
++			case ZEND_JMPZ_EX:
++			case ZEND_JMPNZ_EX:
++			case ZEND_JMP_SET:
++			case ZEND_COALESCE:
++			case ZEND_JMP_NULL:
++			case ZEND_SWITCH_LONG:
++			case ZEND_SWITCH_STRING:
++			case ZEND_MATCH:
++			case ZEND_MATCH_ERROR:
++			case ZEND_CASE:
++			case ZEND_CASE_STRICT:
++			case ZEND_QM_ASSIGN:
++			case ZEND_ASSIGN:
++			case ZEND_ASSIGN_OP:
++			case ZEND_ASSIGN_DIM:
++			case ZEND_PRE_INC:
++			case ZEND_POST_INC:
++			case ZEND_PRE_DEC:
++			case ZEND_POST_DEC:
++			case ZEND_FREE:
++			case ZEND_SEPARATE:
++			case ZEND_FE_RESET_R:
++			case ZEND_FE_FETCH_R:
++			case ZEND_FE_FREE:
++			case ZEND_ROPE_INIT:
++			case ZEND_ROPE_ADD:
++			case ZEND_ROPE_END:
++			case ZEND_CONCAT:
++			case ZEND_FAST_CONCAT:
++			case ZEND_CAST:
++			case ZEND_BOOL:
++			case ZEND_BOOL_NOT:
++			case ZEND_BOOL_XOR:
++			case ZEND_IS_IDENTICAL:
++			case ZEND_IS_NOT_IDENTICAL:
++			case ZEND_IS_EQUAL:
++			case ZEND_IS_NOT_EQUAL:
++			case ZEND_IS_SMALLER:
++			case ZEND_IS_SMALLER_OR_EQUAL:
++			case ZEND_SPACESHIP:
++			case ZEND_ADD:
++			case ZEND_SUB:
++			case ZEND_MUL:
++			case ZEND_DIV:
++			case ZEND_MOD:
++			case ZEND_SL:
++			case ZEND_SR:
++			case ZEND_BW_OR:
++			case ZEND_BW_AND:
++			case ZEND_BW_XOR:
++			case ZEND_BW_NOT:
++			case ZEND_INIT_ARRAY:
++			case ZEND_ADD_ARRAY_ELEMENT:
++			case ZEND_FETCH_DIM_R:
++			case ZEND_FETCH_DIM_IS:
++			case ZEND_ISSET_ISEMPTY_DIM_OBJ:
++			case ZEND_FETCH_LIST_R:
++			case ZEND_COUNT:
++			case ZEND_STRLEN:
++			case ZEND_TYPE_CHECK:
++			case ZEND_IN_ARRAY:
++			case ZEND_ARRAY_KEY_EXISTS:
++			case ZEND_SEND_VAL:
++			case ZEND_SEND_VAL_EX:
++			case ZEND_SEND_VAR:
++			case ZEND_SEND_VAR_EX:
++			case ZEND_SEND_VAR_NO_REF:
++			case ZEND_SEND_VAR_NO_REF_EX:
++			case ZEND_SEND_REF:
++			case ZEND_SEND_USER:
++			case ZEND_CHECK_UNDEF_ARGS:
++			case ZEND_DO_ICALL:
++			case ZEND_DO_UCALL:
++			case ZEND_DO_FCALL_BY_NAME:
++			case ZEND_DO_FCALL:
++			case ZEND_JMP_FRAMELESS:
++				break;
++
++			case ZEND_FRAMELESS_ICALL_0:
++			case ZEND_FRAMELESS_ICALL_1:
++			case ZEND_FRAMELESS_ICALL_2:
++			case ZEND_FRAMELESS_ICALL_3: {
++				const zend_function *flf = ZEND_FLF_FUNC(op);
++				if (!flf || !flf->common.function_name
++					|| !accel_autobind_is_pure_builtin(flf->common.function_name, info)) {
++					return false;
++				}
++				break;
++			}
++
++			case ZEND_FETCH_OBJ_R:
++			case ZEND_FETCH_OBJ_IS:
++			case ZEND_FETCH_OBJ_W:
++			case ZEND_ISSET_ISEMPTY_PROP_OBJ:
++				if (op->op1_type != IS_UNUSED) {
++					return false;
++				}
++				break;
++
++			case ZEND_FETCH_STATIC_PROP_R:
++			case ZEND_FETCH_STATIC_PROP_IS: {
++				uint32_t fetch_type = op->op2.num & ZEND_FETCH_CLASS_MASK;
++				if (!owner_ce || op->op2_type != IS_UNUSED
++					|| (fetch_type != ZEND_FETCH_CLASS_SELF && fetch_type != ZEND_FETCH_CLASS_STATIC)
++					|| op->op1_type != IS_CONST) {
++					return false;
++				}
++				zval *pname = RT_CONSTANT(op, op->op1);
++				if (Z_TYPE_P(pname) != IS_STRING) {
++					return false;
++				}
++				bool use_called = (fetch_type == ZEND_FETCH_CLASS_STATIC);
++				if (!accel_autobind_add_static_prop(info, Z_STR_P(pname), use_called)) {
++					return false;
++				}
++				break;
++			}
++
++			case ZEND_INIT_DYNAMIC_CALL: {
++				/* Allow only direct invocation of a static property on self (verified at runtime as a 0-capture pure closure). */
++				if (i == 0 || (op->op2_type != IS_CV && op->op2_type != IS_TMP_VAR && op->op2_type != IS_VAR)) {
++					return false;
++				}
++				const zend_op *prev = &oa->opcodes[i - 1];
++				if (prev->opcode != ZEND_FETCH_STATIC_PROP_R
++					|| prev->result_type != op->op2_type
++					|| prev->result.var != op->op2.var) {
++					return false;
++				}
++				break;
++			}
++
++			case ZEND_INIT_METHOD_CALL: {
++				if (!owner_ce || op->op1_type != IS_UNUSED || op->op2_type != IS_CONST) {
++					return false;
++				}
++				zval *mname = RT_CONSTANT(op, op->op2);
++				if (Z_TYPE_P(mname) != IS_STRING) {
++					return false;
++				}
++				zend_string *lc_m = zend_string_tolower(Z_STR_P(mname));
++				zend_function *mfn = zend_hash_find_ptr(&owner_ce->function_table, lc_m);
++				zend_string_release(lc_m);
++				if (!mfn || mfn->type != ZEND_USER_FUNCTION) {
++					return false;
++				}
++				if (!accel_autobind_verify_op_array_pure(&mfn->op_array, owner_ce, info, visited, depth + 1)) {
++					return false;
++				}
++				break;
++			}
++
++			case ZEND_INIT_STATIC_METHOD_CALL: {
++				uint32_t fetch_type = op->op1.num & ZEND_FETCH_CLASS_MASK;
++				if (!owner_ce || op->op1_type != IS_UNUSED || op->op2_type != IS_CONST
++					|| (fetch_type != ZEND_FETCH_CLASS_SELF && fetch_type != ZEND_FETCH_CLASS_STATIC)) {
++					return false;
++				}
++				const zend_class_entry *target_ce = (fetch_type == ZEND_FETCH_CLASS_SELF && oa->scope) ? oa->scope : owner_ce;
++				zval *mname = RT_CONSTANT(op, op->op2);
++				if (Z_TYPE_P(mname) != IS_STRING) {
++					return false;
++				}
++				zend_string *lc_m = zend_string_tolower(Z_STR_P(mname));
++				zend_function *mfn = zend_hash_find_ptr(&target_ce->function_table, lc_m);
++				zend_string_release(lc_m);
++				if (!mfn || mfn->type != ZEND_USER_FUNCTION) {
++					return false;
++				}
++				if (!accel_autobind_verify_op_array_pure(&mfn->op_array, owner_ce, info, visited, depth + 1)) {
++					return false;
++				}
++				break;
++			}
++
++			case ZEND_INIT_FCALL:
++			case ZEND_INIT_FCALL_BY_NAME: {
++				if (op->op2_type != IS_CONST) {
++					return false;
++				}
++				zval *fn_zv = RT_CONSTANT(op, op->op2);
++				if (Z_TYPE_P(fn_zv) != IS_STRING) {
++					return false;
++				}
++				zend_string *lc_fn = zend_string_tolower(Z_STR_P(fn_zv));
++				bool ok = accel_autobind_verify_fn_call(oa, i, lc_fn, NULL, info, visited, depth);
++				zend_string_release(lc_fn);
++				if (!ok) {
++					return false;
++				}
++				break;
++			}
++
++			case ZEND_INIT_NS_FCALL_BY_NAME: {
++				if (op->op2_type != IS_CONST) {
++					return false;
++				}
++				zval *fn_zv = RT_CONSTANT(op, op->op2);
++				zval *lc_ns_zv = fn_zv + 1;
++				zval *lc_unq_zv = fn_zv + 2;
++				if (Z_TYPE_P(lc_ns_zv) != IS_STRING || Z_TYPE_P(lc_unq_zv) != IS_STRING) {
++					return false;
++				}
++				if (!accel_autobind_verify_fn_call(oa, i, Z_STR_P(lc_ns_zv), Z_STR_P(lc_unq_zv), info, visited, depth)) {
++					return false;
++				}
++				break;
++			}
++
++			case ZEND_FETCH_CONSTANT: {
++				if (op->op2_type != IS_CONST) {
++					return false;
++				}
++				zval *c_zv = RT_CONSTANT(op, op->op2);
++				if (Z_TYPE_P(c_zv) != IS_STRING) {
++					return false;
++				}
++				zend_constant *c = zend_hash_find_ptr(EG(zend_constants), Z_STR_P(c_zv));
++				if (!c && (op->op1.num & IS_CONSTANT_UNQUALIFIED_IN_NAMESPACE)) {
++					const char *slash = zend_memrchr(Z_STRVAL_P(c_zv), '\\', Z_STRLEN_P(c_zv));
++					if (slash) {
++						size_t ulen = (size_t)((Z_STRVAL_P(c_zv) + Z_STRLEN_P(c_zv)) - (slash + 1));
++						c = zend_hash_str_find_ptr(EG(zend_constants), slash + 1, ulen);
++						if (c && !accel_autobind_add_tracked_str(info->checked_consts, &info->n_checked_consts, ACCEL_AUTOBIND_MAX_CHECKED_CONSTS, Z_STR_P(c_zv))) {
++							return false;
++						}
++					}
++				}
++				if (!c || !(ZEND_CONSTANT_FLAGS(c) & CONST_PERSISTENT)) {
++					return false;
++				}
++				break;
++			}
++
++			case ZEND_DEFINED: {
++				if (op->op1_type != IS_CONST) {
++					return false;
++				}
++				zval *c_zv = RT_CONSTANT(op, op->op1);
++				if (Z_TYPE_P(c_zv) != IS_STRING) {
++					return false;
++				}
++				if (!accel_autobind_add_tracked_str(info->checked_consts, &info->n_checked_consts, ACCEL_AUTOBIND_MAX_CHECKED_CONSTS, Z_STR_P(c_zv))) {
++					return false;
++				}
++				break;
++			}
++
++			case ZEND_INCLUDE_OR_EVAL:
++				if (op->extended_value == ZEND_EVAL) {
++					return false;
++				}
++				info->uses_cwd = true;
++				info->uses_include_path = true;
++				break;
++
++			default:
++				return false;
++		}
++	}
++	return true;
++}
++
++static const accel_autobind_purity_info *accel_autobind_get_purity_info(const zend_function *fn, const zend_object *obj)
++{
++	if (!fn || !obj || fn->type != ZEND_USER_FUNCTION || !fn->common.scope) {
++		return NULL;
++	}
++	if (UNEXPECTED(zend_object_is_lazy((zend_object *)obj))) {
++		return NULL;
++	}
++	if (obj->ce != fn->common.scope && !instanceof_function(obj->ce, fn->common.scope)) {
++		return NULL;
++	}
++	if (obj->ce->default_properties_count > ACCEL_AUTOBIND_MAX_GUARD_PROPS || obj->properties != NULL) {
++		return NULL;
++	}
++	if (UNEXPECTED(obj->ce->__get != NULL || obj->ce->__isset != NULL)) {
++		return NULL;
++	}
++	const zend_op_array *oa = &fn->op_array;
++	if (!oa->opcodes || oa->last == 0) {
++		return NULL;
++	}
++	/* Require OPcache SHM-persisted immutable class & opcodes so (opcodes, ce) keys never alias across requests. */
++	if (UNEXPECTED(!(oa->fn_flags & ZEND_ACC_IMMUTABLE) || !(obj->ce->ce_flags & ZEND_ACC_IMMUTABLE))) {
++		return NULL;
++	}
++
++	zend_ulong key = accel_autobind_purity_key(oa->opcodes, obj->ce);
++	accel_autobind_purity_info *cached = zend_hash_index_find_ptr(&accel_autobind_purity_cache, key);
++	if (cached && EXPECTED(cached->opcodes == oa->opcodes && cached->ce == obj->ce)) {
++		if (!cached->pure) {
++			return NULL;
++		}
++		for (uint8_t i = 0; i < cached->n_undef_fns; i++) {
++			if (UNEXPECTED(zend_hash_exists(EG(function_table), cached->undef_fns[i]))) {
++				return NULL;
++			}
++		}
++		return cached;
++	}
++
++	/* Reject any loader class with PHP 8.4+ property hooks (property reads may run arbitrary user code). */
++	bool has_hooks = false;
++	zend_property_info *pi;
++	ZEND_HASH_FOREACH_PTR(&obj->ce->properties_info, pi) {
++		if (pi->hooks != NULL) {
++			has_hooks = true;
++			break;
++		}
++	} ZEND_HASH_FOREACH_END();
++
++	accel_autobind_purity_info *info = pecalloc(1, sizeof(accel_autobind_purity_info), 1);
++	info->opcodes = oa->opcodes;
++	info->ce = obj->ce;
++	if (!has_hooks) {
++		const zend_op_array *visited[ACCEL_AUTOBIND_MAX_VERIFY_DEPTH + 1];
++		info->pure = accel_autobind_verify_op_array_pure(oa, obj->ce, info, visited, 0);
++	}
++	/* Decline caching when external user functions were inspected (avoid stale cross-request user fn defs). */
++	if (info->has_user_fn_calls) {
++		bool pure_ok = info->pure;
++		accel_autobind_purity_info_free(info);
++		if (!pure_ok) {
++			accel_autobind_purity_info *neg = pecalloc(1, sizeof(accel_autobind_purity_info), 1);
++			neg->opcodes = oa->opcodes;
++			neg->ce = obj->ce;
++			neg->pure = false;
++			zend_hash_index_update_ptr(&accel_autobind_purity_cache, key, neg);
++		}
++		return NULL;
++	}
++	zend_hash_index_update_ptr(&accel_autobind_purity_cache, key, info);
++	if (!info->pure) {
++		return NULL;
++	}
++	return info;
+ }
+ 
++/* Exact recursive deterministic hash of an array property (zero sampling).
++ * Immutable OPcache SHM arrays cannot mutate within an epoch, so their exact hash is memoized by pointer. */
++static bool accel_autobind_hash_array_exact(uint64_t *h_io, const HashTable *ht, uint32_t depth)
++{
++	if (depth > ACCEL_AUTOBIND_MAX_ARRAY_DEPTH) {
++		return false;
++	}
++	bool is_imm = (GC_FLAGS(ht) & IS_ARRAY_IMMUTABLE) != 0;
++	if (is_imm && accel_autobind_cache_inited) {
++		void *cached = zend_hash_index_find_ptr(&accel_autobind_imm_arr_hashes, (zend_ulong)(uintptr_t)ht);
++		if (EXPECTED(cached != NULL)) {
++			*h_io = accel_autobind_fnv_u64(*h_io, (uint64_t)(uintptr_t)cached);
++			return true;
++		}
++	}
++	uint64_t h = is_imm ? UINT64_C(14695981039346656037) : *h_io;
++	uint32_t n = zend_hash_num_elements(ht);
++	h = accel_autobind_fnv_u64(h, (uint64_t)n);
++	h = accel_autobind_fnv_u64(h, (uint64_t)HT_IS_PACKED(ht));
++	h = accel_autobind_fnv_u64(h, (uint64_t)ht->nNextFreeElement);
++	if (n == 0) {
++		if (is_imm && accel_autobind_cache_inited) {
++			uint64_t memo = h | 1ULL;
++			zend_hash_index_update_ptr(&accel_autobind_imm_arr_hashes, (zend_ulong)(uintptr_t)ht, (void *)(uintptr_t)memo);
++			*h_io = accel_autobind_fnv_u64(*h_io, memo);
++		} else {
++			*h_io = h;
++		}
++		return true;
++	}
++	if (HT_IS_PACKED(ht)) {
++		const zval *p = ht->arPacked;
++		const zval *end = p + ht->nNumUsed;
++		uint32_t idx = 0;
++		for (; p < end; p++, idx++) {
++			uint8_t t = Z_TYPE_P(p);
++			if (t == IS_UNDEF) continue;
++			h = accel_autobind_fnv_u64(h, idx);
++			h = accel_autobind_fnv_u64(h, t);
++			switch (t) {
++				case IS_NULL:
++				case IS_FALSE:
++				case IS_TRUE:
++					break;
++				case IS_LONG:
++					h = accel_autobind_fnv_u64(h, (uint64_t)Z_LVAL_P(p));
++					break;
++				case IS_DOUBLE: {
++					uint64_t bits = 0;
++					double dv = Z_DVAL_P(p);
++					memcpy(&bits, &dv, sizeof(bits));
++					h = accel_autobind_fnv_u64(h, bits);
++					break;
++				}
++				case IS_STRING:
++					h = accel_autobind_fnv_u64(h, (uint64_t)Z_STRLEN_P(p));
++					h = accel_autobind_fnv_str(h, Z_STRVAL_P(p), Z_STRLEN_P(p));
++					break;
++				case IS_ARRAY:
++					if (!accel_autobind_hash_array_exact(&h, Z_ARRVAL_P(p), depth + 1)) {
++						return false;
++					}
++					break;
++				default:
++					return false;
++			}
++		}
++	} else {
++		const Bucket *p = ht->arData;
++		const Bucket *end = p + ht->nNumUsed;
++		for (; p < end; p++) {
++			uint8_t t = Z_TYPE(p->val);
++			if (t == IS_UNDEF) continue;
++			if (p->key) {
++				h = accel_autobind_fnv_u64(h, (uint64_t)ZSTR_LEN(p->key));
++				h = accel_autobind_fnv_str(h, ZSTR_VAL(p->key), ZSTR_LEN(p->key));
++			} else {
++				h = accel_autobind_fnv_u64(h, 0x9e3779b97f4a7c15ULL);
++				h = accel_autobind_fnv_u64(h, p->h);
++			}
++			h = accel_autobind_fnv_u64(h, t);
++			switch (t) {
++				case IS_NULL:
++				case IS_FALSE:
++				case IS_TRUE:
++					break;
++				case IS_LONG:
++					h = accel_autobind_fnv_u64(h, (uint64_t)Z_LVAL(p->val));
++					break;
++				case IS_DOUBLE: {
++					uint64_t bits = 0;
++					double dv = Z_DVAL(p->val);
++					memcpy(&bits, &dv, sizeof(bits));
++					h = accel_autobind_fnv_u64(h, bits);
++					break;
++				}
++				case IS_STRING:
++					h = accel_autobind_fnv_u64(h, (uint64_t)Z_STRLEN(p->val));
++					h = accel_autobind_fnv_str(h, Z_STRVAL(p->val), Z_STRLEN(p->val));
++					break;
++				case IS_ARRAY:
++					if (!accel_autobind_hash_array_exact(&h, Z_ARRVAL(p->val), depth + 1)) {
++						return false;
++					}
++					break;
++				default:
++					return false;
++			}
++		}
++	}
++	if (is_imm && accel_autobind_cache_inited) {
++		uint64_t memo = h | 1ULL;
++		zend_hash_index_update_ptr(&accel_autobind_imm_arr_hashes, (zend_ulong)(uintptr_t)ht, (void *)(uintptr_t)memo);
++		*h_io = accel_autobind_fnv_u64(*h_io, memo);
++	} else {
++		*h_io = h;
++	}
++	return true;
++}
++
++static bool accel_autobind_hash_zval_exact(uint64_t *h_io, zval *zv, bool allow_pure_closure, accel_autobind_prop_guard *g_out, bool pin_refs)
++{
++	uint8_t t = Z_TYPE_P(zv);
++	uint64_t h = accel_autobind_fnv_u64(*h_io, (uint64_t)t);
++	if (g_out) {
++		g_out->type = t;
++	}
++	switch (t) {
++		case IS_UNDEF:
++		case IS_NULL:
++		case IS_FALSE:
++		case IS_TRUE:
++			break;
++		case IS_LONG:
++			h = accel_autobind_fnv_u64(h, (uint64_t)Z_LVAL_P(zv));
++			if (g_out) g_out->u.lval = Z_LVAL_P(zv);
++			break;
++		case IS_DOUBLE: {
++			uint64_t bits = 0;
++			double dv = Z_DVAL_P(zv);
++			memcpy(&bits, &dv, sizeof(bits));
++			h = accel_autobind_fnv_u64(h, bits);
++			if (g_out) g_out->u.dval = dv;
++			break;
++		}
++		case IS_STRING: {
++			zend_string *s = Z_STR_P(zv);
++			h = accel_autobind_fnv_u64(h, (uint64_t)ZSTR_LEN(s));
++			h = accel_autobind_fnv_str(h, ZSTR_VAL(s), ZSTR_LEN(s));
++			if (g_out) {
++				if (pin_refs) {
++					zend_string_addref(s);
++				}
++				g_out->u.str = s;
++			}
++			break;
++		}
++		case IS_ARRAY: {
++			HashTable *ht = Z_ARR_P(zv);
++			if (!accel_autobind_hash_array_exact(&h, ht, 0)) {
++				if (g_out) g_out->type = IS_UNDEF;
++				return false;
++			}
++			if (g_out) {
++				if (pin_refs) {
++					GC_TRY_ADDREF(ht);
++				}
++				g_out->u.arr = ht;
++			}
++			break;
++		}
++		case IS_OBJECT: {
++			if (!allow_pure_closure || !instanceof_function(Z_OBJCE_P(zv), zend_ce_closure)) {
++				if (g_out) g_out->type = IS_UNDEF;
++				return false;
++			}
++			zend_object *cobj = Z_OBJ_P(zv);
++			const zend_function *cfn = zend_get_closure_method_def(cobj);
++			zval *cthis = zend_get_closure_this_ptr(zv);
++			if (!cfn || cfn->type != ZEND_USER_FUNCTION || !cfn->op_array.opcodes
++				|| (cthis && Z_TYPE_P(cthis) != IS_UNDEF)
++				|| cfn->op_array.static_variables != NULL) {
++				if (g_out) g_out->type = IS_UNDEF;
++				return false;
++			}
++			zend_ulong ckey = accel_autobind_purity_key(cfn->op_array.opcodes, NULL);
++			accel_autobind_purity_info *cp = accel_autobind_cache_inited
++				? zend_hash_index_find_ptr(&accel_autobind_purity_cache, ckey)
++				: NULL;
++			if (!cp || cp->opcodes != cfn->op_array.opcodes || cp->ce != NULL) {
++				cp = pecalloc(1, sizeof(accel_autobind_purity_info), 1);
++				cp->opcodes = cfn->op_array.opcodes;
++				cp->ce = NULL;
++				const zend_op_array *visited[ACCEL_AUTOBIND_MAX_VERIFY_DEPTH + 1];
++				bool cpure = accel_autobind_verify_op_array_pure(&cfn->op_array, NULL, cp, visited, 0);
++				cp->pure = (cpure && cp->n_static_props == 0 && cp->n_undef_fns == 0 && cp->n_checked_consts == 0 && !cp->has_user_fn_calls);
++				if (accel_autobind_cache_inited) {
++					zend_hash_index_update_ptr(&accel_autobind_purity_cache, ckey, cp);
++				} else {
++					bool ok = cp->pure;
++					accel_autobind_purity_info_free(cp);
++					if (!ok) {
++						if (g_out) g_out->type = IS_UNDEF;
++						return false;
++					}
++					cp = NULL;
++				}
++			}
++			if (cp && !cp->pure) {
++				if (g_out) g_out->type = IS_UNDEF;
++				return false;
++			}
++			h = accel_autobind_fnv_u64(h, (uintptr_t)cfn->op_array.opcodes);
++			if (g_out) {
++				g_out->u.closure.obj = cobj;
++				g_out->u.closure.handle = cobj->handle;
++				g_out->u.closure.opcodes = cfn->op_array.opcodes;
++			}
++			break;
++		}
++		default:
++			if (g_out) g_out->type = IS_UNDEF;
++			return false;
++	}
++	*h_io = h;
++	return true;
++}
++
++static zend_always_inline bool accel_autobind_prop_guard_matches(const accel_autobind_prop_guard *g, const zval *zv)
++{
++	uint8_t t = Z_TYPE_P(zv);
++	if (UNEXPECTED(t != g->type)) {
++		return false;
++	}
++	switch (t) {
++		case IS_ARRAY:
++			/* Exact O(1) check: COW-pin (GC_TRY_ADDREF) forces SEPARATE_ARRAY on any mutation. */
++			return EXPECTED(Z_ARR_P(zv) == g->u.arr);
++		case IS_STRING:
++			return EXPECTED(Z_STR_P(zv) == g->u.str);
++		case IS_LONG:
++			return EXPECTED(Z_LVAL_P(zv) == g->u.lval);
++		case IS_DOUBLE:
++			return EXPECTED(memcmp(&Z_DVAL_P(zv), &g->u.dval, sizeof(double)) == 0);
++		case IS_OBJECT:
++			return EXPECTED(Z_OBJ_P(zv) == g->u.closure.obj && Z_OBJ_P(zv)->handle == g->u.closure.handle);
++		default:
++			return true;
++	}
++}
++
++static zval *accel_autobind_find_static_prop(const zend_class_entry *ce, zend_string *name, uint32_t *offset_out)
++{
++	zend_property_info *pi = zend_hash_find_ptr(&ce->properties_info, name);
++	if (!pi || !(pi->flags & ZEND_ACC_STATIC) || !CE_STATIC_MEMBERS(ce)) {
++		return NULL;
++	}
++	if (offset_out) {
++		*offset_out = pi->offset;
++	}
++	return &CE_STATIC_MEMBERS(ce)[pi->offset];
++}
++
++static zend_always_inline accel_autobind_req_slot *accel_autobind_find_req_slot(const zend_function *fn, zend_object *obj, uint64_t prefix_sig)
++{
++	for (uint32_t s = 0; s < accel_autobind_req_slot_count; s++) {
++		accel_autobind_req_slot *sl = &accel_autobind_req_slots[s];
++		if (sl->obj == obj && sl->obj_handle == obj->handle && sl->obj_ce == obj->ce
++			&& sl->fn == fn && sl->prefix == prefix_sig) {
++			return sl;
++		}
++	}
++	return NULL;
++}
++
++static zend_always_inline bool accel_autobind_slot_guard_valid(accel_autobind_req_slot *sl, zend_object *obj)
++{
++	if (UNEXPECTED(obj->properties != NULL || !sl->pinfo || zend_object_is_lazy(obj))) {
++		return false;
++	}
++	const accel_autobind_purity_info *pinfo = sl->pinfo;
++	if (UNEXPECTED(pinfo->n_undef_fns > 0 && EG(function_table)->nNumUsed != sl->func_table_used)) {
++		for (uint8_t i = 0; i < pinfo->n_undef_fns; i++) {
++			if (UNEXPECTED(zend_hash_exists(EG(function_table), pinfo->undef_fns[i]))) {
++				return false;
++			}
++		}
++		sl->func_table_used = EG(function_table)->nNumUsed;
++	}
++	if (UNEXPECTED(pinfo->n_checked_consts > 0 && EG(zend_constants)->nNumUsed != sl->const_table_used)) {
++		uint8_t mask = 0;
++		for (uint8_t i = 0; i < pinfo->n_checked_consts; i++) {
++			if (zend_hash_exists(EG(zend_constants), pinfo->checked_consts[i])) {
++				mask |= (uint8_t)(1u << i);
++			}
++		}
++		if (mask != sl->checked_const_mask) {
++			return false;
++		}
++		sl->const_table_used = EG(zend_constants)->nNumUsed;
++	}
++	if (UNEXPECTED(pinfo->uses_cwd && zend_cwd_epoch != sl->cwd_epoch)) {
++		char cur_cwd[MAXPATHLEN];
++		if (UNEXPECTED(!VCWD_GETCWD(cur_cwd, sizeof(cur_cwd)))) {
++			return false;
++		}
++		size_t cur_len = strlen(cur_cwd);
++		if (UNEXPECTED(cur_len != sl->cwd_len || (cur_len > 0 && memcmp(cur_cwd, sl->cwd_buf, cur_len) != 0))) {
++			return false;
++		}
++		sl->cwd_epoch = zend_cwd_epoch;
++	}
++	if (pinfo->uses_include_path) {
++		const char *ip = PG(include_path) ? PG(include_path) : "";
++		uint32_t cur_ini = EG(modified_ini_directives) ? zend_hash_num_elements(EG(modified_ini_directives)) : 0;
++		if (UNEXPECTED(ip != sl->inc_path_ptr || cur_ini != sl->mod_ini_cnt)) {
++			uint64_t iph = accel_autobind_fnv_str(UINT64_C(14695981039346656037), ip, strlen(ip));
++			if (UNEXPECTED(iph != sl->inc_path_hash)) {
++				return false;
++			}
++			sl->inc_path_ptr = ip;
++			sl->mod_ini_cnt = cur_ini;
++		}
++	}
++	for (uint32_t i = 0; i < sl->nguards; i++) {
++		if (UNEXPECTED(!accel_autobind_prop_guard_matches(&sl->guards[i], OBJ_PROP_NUM(obj, i)))) {
++			return false;
++		}
++	}
++	if (sl->n_sguards > 0) {
++		for (uint8_t i = 0; i < sl->n_sguards; i++) {
++			zval *sm = CE_STATIC_MEMBERS(sl->sguard_ces[i]);
++			if (UNEXPECTED(!sm || !accel_autobind_prop_guard_matches(&sl->sguards[i], &sm[sl->sguard_offsets[i]]))) {
++				return false;
++			}
++		}
++	}
++	return true;
++}
++
++static bool accel_autobind_compute_sig_readonly(const zend_function *fn, zend_object *obj, uint64_t prefix_sig, uint64_t *sig_out)
++{
++	const accel_autobind_purity_info *pinfo = accel_autobind_get_purity_info(fn, obj);
++	if (!pinfo) {
++		return false;
++	}
++	zend_class_entry *ce = obj->ce;
++	uint32_t nprops = ce->default_properties_count;
++	uint64_t h = prefix_sig;
++	h = accel_autobind_fnv_u64(h, (uintptr_t)fn->op_array.opcodes);
++	if (ce->name) {
++		h = accel_autobind_fnv_u64(h, ZSTR_HASH(ce->name));
++	}
++	if (pinfo->uses_cwd) {
++		char cur_cwd[MAXPATHLEN];
++		if (!VCWD_GETCWD(cur_cwd, sizeof(cur_cwd))) return false;
++		size_t cwd_len = strlen(cur_cwd);
++		h = accel_autobind_fnv_u64(h, (uint64_t)cwd_len);
++		if (cwd_len > 0) h = accel_autobind_fnv_str(h, cur_cwd, cwd_len);
++	}
++	if (pinfo->uses_include_path) {
++		const char *ip = PG(include_path) ? PG(include_path) : "";
++		uint64_t iph = accel_autobind_fnv_str(UINT64_C(14695981039346656037), ip, strlen(ip));
++		h = accel_autobind_fnv_u64(h, iph);
++	}
++	if (pinfo->n_checked_consts > 0) {
++		uint8_t mask = 0;
++		for (uint8_t i = 0; i < pinfo->n_checked_consts; i++) {
++			if (zend_hash_exists(EG(zend_constants), pinfo->checked_consts[i])) {
++				mask |= (uint8_t)(1u << i);
++			}
++		}
++		h = accel_autobind_fnv_u64(h, (uint64_t)mask);
++	}
++	for (uint32_t i = 0; i < nprops; i++) {
++		if (!accel_autobind_hash_zval_exact(&h, OBJ_PROP_NUM(obj, i), false, NULL, false)) {
++			return false;
++		}
++	}
++	for (uint8_t i = 0; i < pinfo->n_static_props; i++) {
++		const zend_class_entry *sce = pinfo->static_prop_use_called[i] ? ce : fn->common.scope;
++		zval *szv = accel_autobind_find_static_prop(sce, pinfo->static_props[i], NULL);
++		if (!szv || !accel_autobind_hash_zval_exact(&h, szv, true, NULL, false)) {
++			return false;
++		}
++	}
++	*sig_out = h;
++	return true;
++}
++
++static accel_autobind_req_slot *accel_autobind_compute_sig_and_cache(const zend_function *fn, zend_object *obj, uint64_t prefix_sig, uint64_t *sig_out)
++{
++	if (UNEXPECTED(EG(flags) & EG_FLAGS_IN_SHUTDOWN)) {
++		return NULL;
++	}
++	const accel_autobind_purity_info *pinfo = accel_autobind_get_purity_info(fn, obj);
++	if (!pinfo) {
++		return NULL;
++	}
++	accel_autobind_req_slot *sl = accel_autobind_find_req_slot(fn, obj, prefix_sig);
++	if (!sl) {
++		if (accel_autobind_req_slot_count < ACCEL_AUTOBIND_REQ_SLOTS) {
++			sl = &accel_autobind_req_slots[accel_autobind_req_slot_count++];
++		} else {
++			sl = &accel_autobind_req_slots[accel_autobind_req_slot_next++ % ACCEL_AUTOBIND_REQ_SLOTS];
++		}
++	}
++	accel_autobind_release_slot(sl, true);
++
++	zend_class_entry *ce = obj->ce;
++	uint32_t nprops = ce->default_properties_count;
++	uint64_t h = prefix_sig;
++	h = accel_autobind_fnv_u64(h, (uintptr_t)fn->op_array.opcodes);
++	if (ce->name) {
++		h = accel_autobind_fnv_u64(h, ZSTR_HASH(ce->name));
++	}
++	if (pinfo->uses_cwd) {
++		char cur_cwd[MAXPATHLEN];
++		if (!VCWD_GETCWD(cur_cwd, sizeof(cur_cwd))) return NULL;
++		size_t cwd_len = strlen(cur_cwd);
++		sl->cwd_len = cwd_len;
++		sl->cwd_epoch = zend_cwd_epoch;
++		if (cwd_len > 0) {
++			memcpy(sl->cwd_buf, cur_cwd, cwd_len);
++			h = accel_autobind_fnv_u64(h, (uint64_t)cwd_len);
++			h = accel_autobind_fnv_str(h, sl->cwd_buf, cwd_len);
++		} else {
++			h = accel_autobind_fnv_u64(h, 0);
++		}
++	}
++	if (pinfo->uses_include_path) {
++		const char *ip = PG(include_path) ? PG(include_path) : "";
++		uint64_t iph = accel_autobind_fnv_str(UINT64_C(14695981039346656037), ip, strlen(ip));
++		sl->inc_path_ptr = ip;
++		sl->inc_path_hash = iph;
++		sl->mod_ini_cnt = EG(modified_ini_directives) ? zend_hash_num_elements(EG(modified_ini_directives)) : 0;
++		h = accel_autobind_fnv_u64(h, iph);
++	}
++	sl->func_table_used = EG(function_table)->nNumUsed;
++	sl->const_table_used = EG(zend_constants)->nNumUsed;
++	uint8_t cmask = 0;
++	if (pinfo->n_checked_consts > 0) {
++		for (uint8_t i = 0; i < pinfo->n_checked_consts; i++) {
++			if (zend_hash_exists(EG(zend_constants), pinfo->checked_consts[i])) {
++				cmask |= (uint8_t)(1u << i);
++			}
++		}
++		sl->checked_const_mask = cmask;
++		h = accel_autobind_fnv_u64(h, (uint64_t)cmask);
++	}
++
++	for (uint32_t i = 0; i < nprops; i++) {
++		if (!accel_autobind_hash_zval_exact(&h, OBJ_PROP_NUM(obj, i), false, &sl->guards[i], true)) {
++			sl->nguards = i;
++			accel_autobind_release_slot(sl, true);
++			return NULL;
++		}
++	}
++	sl->nguards = nprops;
++
++	for (uint8_t i = 0; i < pinfo->n_static_props; i++) {
++		const zend_class_entry *sce = pinfo->static_prop_use_called[i] ? ce : fn->common.scope;
++		sl->sguard_ces[i] = sce;
++		zval *szv = accel_autobind_find_static_prop(sce, pinfo->static_props[i], &sl->sguard_offsets[i]);
++		if (!szv || !accel_autobind_hash_zval_exact(&h, szv, true, &sl->sguards[i], true)) {
++			sl->n_sguards = i;
++			accel_autobind_release_slot(sl, true);
++			return NULL;
++		}
++	}
++	sl->n_sguards = pinfo->n_static_props;
++	sl->obj = obj;
++	sl->obj_handle = obj->handle;
++	sl->obj_ce = ce;
++	sl->fn = fn;
++	sl->pinfo = pinfo;
++	sl->prefix = prefix_sig;
++	sl->sig = h;
++	sl->sub = zend_hash_index_find_ptr(&accel_autobind_sig_caches, (zend_ulong)h);
++	if (sig_out) *sig_out = h;
++	return sl;
++}
++
++static zend_always_inline HashTable *accel_autobind_get_subtable(const zend_function *fn, zend_object *obj, uint64_t prefix_sig)
++{
++	accel_autobind_req_slot *sl = accel_autobind_find_req_slot(fn, obj, prefix_sig);
++	if (EXPECTED(sl != NULL && accel_autobind_slot_guard_valid(sl, obj))) {
++		return sl->sub;
++	}
++	sl = accel_autobind_compute_sig_and_cache(fn, obj, prefix_sig, NULL);
++	return sl ? sl->sub : NULL;
++}
++
++static bool accel_autobind_is_pure_script(
++	const zend_persistent_script *ps,
++	bool *trivially_linked_out,
++	const zend_op **single_decl_op_out)
++{
++	if (!ps || ps->corrupted || ps->is_phar || ps->num_warnings != 0 || ps->compiler_halt_offset != 0) {
++		return false;
++	}
++	if (!zend_accel_in_shm((void*)ps)) {
++		return false;
++	}
++	if (zend_hash_num_elements(&ps->script.function_table) != 0) {
++		return false;
++	}
++	if (zend_hash_num_elements(&ps->script.class_table) == 0) {
++		return false;
++	}
++	const zend_op_array *oa = &ps->script.main_op_array;
++	if (oa->num_dynamic_func_defs != 0 || oa->static_variables != NULL || oa->last_try_catch != 0) {
++		return false;
++	}
++	uint32_t decl_count = 0;
++	const zend_op *last_decl = NULL;
++	for (uint32_t i = 0; i < oa->last; i++) {
++		const zend_op *op = &oa->opcodes[i];
++		switch (op->opcode) {
++			case ZEND_NOP:
++			case ZEND_EXT_NOP:
++			case ZEND_EXT_STMT:
++				break;
++			case ZEND_DECLARE_CLASS:
++			case ZEND_DECLARE_CLASS_DELAYED:
++				decl_count++;
++				last_decl = op;
++				break;
++			case ZEND_RETURN:
++				if (op->op1_type == IS_CONST) {
++					zval *rv = RT_CONSTANT(op, op->op1);
++					if (Z_TYPE_P(rv) != IS_LONG && Z_TYPE_P(rv) != IS_NULL && Z_TYPE_P(rv) != IS_TRUE) {
++						return false;
++					}
++				} else if (op->op1_type != IS_UNUSED) {
++					return false;
++				}
++				break;
++			default:
++				return false;
++		}
++	}
++	*trivially_linked_out = (decl_count == 0 && ps->num_early_bindings == 0);
++	*single_decl_op_out = (decl_count == 1) ? last_decl : NULL;
++	return true;
++}
++
++static zend_always_inline void accel_autobind_copy_classes(HashTable *target, const HashTable *source)
++{
++	const Bucket *p, *end;
++	bool notify = zend_observer_class_linked_observed;
++	zend_hash_extend(target, target->nNumUsed + source->nNumUsed, 0);
++	p = source->arData;
++	end = p + source->nNumUsed;
++	for (; p != end; p++) {
++		if (UNEXPECTED(zend_hash_find_known_hash(target, p->key) != NULL)) {
++			continue;
++		}
++		zend_class_entry *ce = Z_PTR(p->val);
++		_zend_hash_append_ptr_ex(target, p->key, ce, 1);
++		if ((ce->ce_flags & ZEND_ACC_LINKED) && ZSTR_VAL(p->key)[0]) {
++			if (ZSTR_HAS_CE_CACHE(ce->name)) {
++				ZSTR_SET_CE_CACHE_EX(ce->name, ce, 0);
++			}
++			if (UNEXPECTED(notify)) {
++				_zend_observer_class_linked_notify(ce, p->key);
++			}
++		}
++	}
++	target->nInternalPointer = 0;
++}
++
++static zend_always_inline zend_class_entry *accel_autobind_direct_bind_op(const zend_op *op)
++{
++	zval *lcname = RT_CONSTANT(op, op->op1);
++	if (EXPECTED(op->opcode == ZEND_DECLARE_CLASS_DELAYED)) {
++		zval *zv = zend_hash_find_known_hash(EG(class_table), Z_STR_P(lcname + 1));
++		if (EXPECTED(zv != NULL)) {
++			return zend_bind_class_in_slot(zv, lcname, Z_STR_P(RT_CONSTANT(op, op->op2)));
++		}
++		return NULL;
++	} else {
++		zend_string *lc_parent = (op->op2_type == IS_CONST) ? Z_STR_P(RT_CONSTANT(op, op->op2)) : NULL;
++		if (do_bind_class(lcname, lc_parent) == SUCCESS) {
++			zval *f = zend_hash_find_known_hash(EG(class_table), Z_STR_P(lcname));
++			return f ? Z_CE_P(f) : NULL;
++		}
++		return NULL;
++	}
++}
++
++static zend_class_entry *accel_autobind_fast(
++	zend_string *class_name, zend_string *lc_name,
++	zend_function *func, zend_object *obj, zend_class_entry *scope_ce, uint64_t prefix_sig)
++{
++	if (accel_autobind_enabled <= 0 || !accel_autobind_cache_inited) return NULL;
++	if (UNEXPECTED(!ZCG(accelerator_enabled) || file_cache_only
++		|| ZCSG(restart_in_progress) || ZCSG(restart_pending)
++		|| ZEND_OBSERVER_ENABLED)) {
++		return NULL;
++	}
++	accel_autobind_check_epoch(true);
++
++	HashTable *sub = accel_autobind_get_subtable(func, obj, prefix_sig);
++	if (!sub) {
++		accel_autobind_stat_misses++;
++		return NULL;
++	}
++
++	accel_autobind_entry *ent = zend_hash_find_ptr(sub, lc_name);
++	if (!ent || UNEXPECTED(ent->shm_epoch != accel_autobind_cache_epoch || ent->restart_time != accel_autobind_cache_restart_time)) {
++		accel_autobind_stat_misses++;
++		return NULL;
++	}
++
++	if (UNEXPECTED(accel_autobind_enabled == 2)) {
++		accel_autobind_stat_misses++;
++		return NULL;
++	}
++
++	zend_persistent_script *ps = ent->ps;
++	if (UNEXPECTED(ps->corrupted)) {
++		zend_hash_del(sub, lc_name);
++		accel_autobind_stat_invalidations++;
++		return NULL;
++	}
++
++	if (UNEXPECTED(ZCG(accel_directives).validate_timestamps)) {
++		if (ps->timestamp != 0 && (!ZCG(accel_directives).revalidate_freq || ps->dynamic_members.revalidate < ZCG(request_time))) {
++			zend_file_handle fh;
++			zend_stream_init_filename_ex(&fh, ps->script.filename);
++			fh.opened_path = ps->script.filename;
++			zend_result vr = validate_timestamp_and_record_ex(ps, &fh);
++			zend_destroy_file_handle(&fh);
++			if (vr == FAILURE) {
++				zend_hash_del(sub, lc_name);
++				accel_autobind_stat_invalidations++;
++				return NULL;
++			}
++		}
++	}
++
++	if (UNEXPECTED(ZCG(accel_directives).validate_permission)) {
++		if (check_persistent_script_access(ps)) {
++			zend_hash_del(sub, lc_name);
++			accel_autobind_stat_invalidations++;
++			return NULL;
++		}
++	}
++
++	if (UNEXPECTED(zend_hash_add_empty_element(&EG(included_files), ps->script.filename) == NULL)) {
++		accel_autobind_stat_misses++;
++		return NULL;
++	}
++
++	if (UNEXPECTED(ps->ping_auto_globals_mask & ~ZCG(auto_globals_mask))) {
++		zend_accel_set_auto_globals(ps->ping_auto_globals_mask & ~ZCG(auto_globals_mask));
++	}
++
++	if (UNEXPECTED(ZCSG(map_ptr_last) > CG(map_ptr_last))) {
++		zend_map_ptr_extend(ZCSG(map_ptr_last));
++	}
++
++	accel_autobind_stat_hits++;
++	if (ent->single_triv_ce) {
++		accel_autobind_stat_trivial++;
++		zend_class_entry *ce = ent->single_triv_ce;
++		if (EXPECTED(zend_hash_add_ptr(EG(class_table), ent->single_triv_key, ce) != NULL)) {
++			if (ZSTR_HAS_CE_CACHE(ce->name)) {
++				ZSTR_SET_CE_CACHE_EX(ce->name, ce, 0);
++			}
++			if (UNEXPECTED(zend_observer_class_linked_observed)) {
++				_zend_observer_class_linked_notify(ce, ent->single_triv_key);
++			}
++			if (EXPECTED(zend_string_equals(ent->single_triv_key, lc_name))) {
++				return ce;
++			}
++		}
++	} else if (ent->trivially_linked) {
++		accel_autobind_stat_trivial++;
++		accel_autobind_copy_classes(EG(class_table), &ps->script.class_table);
++	} else if (ent->single_decl_op) {
++		accel_autobind_stat_direct_link++;
++		accel_autobind_copy_classes(EG(class_table), &ps->script.class_table);
++		zend_class_entry *bound = accel_autobind_direct_bind_op(ent->single_decl_op);
++		if (UNEXPECTED(EG(exception))) {
++			return NULL;
++		}
++		if (EXPECTED(bound && (bound->ce_flags & ZEND_ACC_LINKED))) {
++			zval *lc_decl = RT_CONSTANT(ent->single_decl_op, ent->single_decl_op->op1);
++			if (EXPECTED(zend_string_equals(Z_STR_P(lc_decl), lc_name))) {
++				return bound;
++			}
++		}
++	} else {
++		accel_autobind_stat_direct_link++;
++		accel_autobind_copy_classes(EG(class_table), &ps->script.class_table);
++		const zend_op_array *oa = &ps->script.main_op_array;
++		for (uint32_t i = 0; i < oa->last; i++) {
++			const zend_op *op = &oa->opcodes[i];
++			if (op->opcode == ZEND_DECLARE_CLASS_DELAYED || op->opcode == ZEND_DECLARE_CLASS) {
++				accel_autobind_direct_bind_op(op);
++				if (UNEXPECTED(EG(exception))) {
++					return NULL;
++				}
++			}
++		}
++	}
++
++	zend_class_entry *ce = zend_hash_find_ptr(EG(class_table), lc_name);
++	if (UNEXPECTED(!ce || !(ce->ce_flags & ZEND_ACC_LINKED))) {
++		return NULL;
++	}
++	return ce;
++}
++
++static void accel_autobind_before(zend_function *func, zend_object *obj, uint64_t prefix_sig)
++{
++	if (accel_autobind_enabled <= 0) return;
++	if (accel_autobind_depth > 0 && accel_autobind_depth <= ACCEL_AUTOBIND_MAX_DEPTH) {
++		accel_autobind_frames[accel_autobind_depth - 1].nested_calls++;
++	}
++	if (accel_autobind_depth < ACCEL_AUTOBIND_MAX_DEPTH) {
++		accel_autobind_frame *fr = &accel_autobind_frames[accel_autobind_depth];
++		fr->ps = NULL;
++		fr->count = 0;
++		fr->nested_calls = 0;
++		fr->has_pre_sig = false;
++		fr->pre_sig = 0;
++		fr->pre_funcs = zend_hash_num_elements(EG(function_table));
++		fr->pre_consts = zend_hash_num_elements(EG(zend_constants));
++		fr->pre_sym = zend_hash_num_elements(&EG(symbol_table));
++		/* Fast O(1) reuse of signature already validated in accel_autobind_req_slots[] by accel_autobind_fast()! */
++		accel_autobind_req_slot *sl = accel_autobind_find_req_slot(func, obj, prefix_sig);
++		if (EXPECTED(sl != NULL)) {
++			fr->pre_sig = sl->sig;
++			fr->has_pre_sig = true;
++		} else if (accel_autobind_cache_inited && ZCG(accelerator_enabled) && !file_cache_only && !ZEND_OBSERVER_ENABLED) {
++			sl = accel_autobind_compute_sig_and_cache(func, obj, prefix_sig, &fr->pre_sig);
++			fr->has_pre_sig = (sl != NULL);
++		}
++	}
++	accel_autobind_depth++;
++}
++
++static void accel_autobind_after(
++	zend_string *class_name, zend_string *lc_name,
++	zend_function *func, zend_object *obj, zend_class_entry *scope_ce, uint64_t prefix_sig,
++	zend_class_entry *ce)
++{
++	if (accel_autobind_enabled <= 0) return;
++	if (accel_autobind_depth > 0) accel_autobind_depth--;
++	if (!accel_autobind_cache_inited || accel_autobind_depth >= ACCEL_AUTOBIND_MAX_DEPTH) return;
++	if (!ZCG(accelerator_enabled) || file_cache_only
++		|| ZCSG(restart_in_progress) || ZCSG(restart_pending)
++		|| ZEND_OBSERVER_ENABLED) return;
++
++	accel_autobind_frame *fr = &accel_autobind_frames[accel_autobind_depth];
++	if (!fr->has_pre_sig) return;
++
++	if (!ce) {
++		return;
++	}
++	if (fr->count != 1 || !fr->ps) return;
++	if (ce->type != ZEND_USER_CLASS || !ce->info.user.filename || !zend_string_equals(ce->info.user.filename, fr->ps->script.filename)) return;
++
++	bool triv = false;
++	const zend_op *single_decl = NULL;
++	if (!accel_autobind_is_pure_script(fr->ps, &triv, &single_decl)) return;
++
++	uint64_t sig = fr->pre_sig;
++	accel_autobind_req_slot *sl = accel_autobind_find_req_slot(func, obj, prefix_sig);
++	bool state_unchanged = (sl != NULL && accel_autobind_slot_guard_valid(sl, obj));
++	if (UNEXPECTED(!state_unchanged)) {
++		uint64_t post_sig = 0;
++		bool post_ok = accel_autobind_compute_sig_readonly(func, obj, prefix_sig, &post_sig);
++		state_unchanged = (post_ok && post_sig == fr->pre_sig);
++	}
++	bool globals_mutated = (fr->nested_calls == 0) && (
++		zend_hash_num_elements(EG(function_table)) != fr->pre_funcs
++		|| zend_hash_num_elements(EG(zend_constants)) != fr->pre_consts
++		|| zend_hash_num_elements(&EG(symbol_table)) != fr->pre_sym);
++	if (UNEXPECTED(!state_unchanged || globals_mutated)) {
++		if (fr->nested_calls == 0 && func && func->type == ZEND_USER_FUNCTION && func->op_array.opcodes && obj) {
++			zend_ulong key = accel_autobind_purity_key(func->op_array.opcodes, obj->ce);
++			accel_autobind_purity_info *neg = pecalloc(1, sizeof(accel_autobind_purity_info), 1);
++			neg->opcodes = func->op_array.opcodes;
++			neg->ce = obj->ce;
++			neg->pure = false;
++			zend_hash_index_update_ptr(&accel_autobind_purity_cache, key, neg);
++			accel_autobind_stat_impure++;
++			accel_autobind_reset_req_cache(true);
++		}
++		return;
++	}
++
++	accel_autobind_check_epoch(true);
++
++	if (!sl || !accel_autobind_slot_guard_valid(sl, obj)) {
++		sl = accel_autobind_compute_sig_and_cache(func, obj, prefix_sig, &sig);
++		if (!sl) return;
++	} else {
++		sig = sl->sig;
++	}
++
++	HashTable *sub = sl->sub;
++	if (!sub) {
++		if (zend_hash_num_elements(&accel_autobind_sig_caches) >= ACCEL_AUTOBIND_MAX_SIGS) {
++			return;
++		}
++		sub = pemalloc(sizeof(HashTable), 1);
++		zend_hash_init(sub, 128, NULL, accel_autobind_entry_dtor, 1);
++		zend_hash_index_update_ptr(&accel_autobind_sig_caches, (zend_ulong)sig, sub);
++		sl->sub = sub;
++	}
++	if (zend_hash_num_elements(sub) >= ACCEL_AUTOBIND_MAX_ENTRIES_PER_SIG && !zend_hash_exists(sub, lc_name)) {
++		return;
++	}
++
++	accel_autobind_entry *ent = pemalloc(sizeof(accel_autobind_entry), 1);
++	ent->ps = fr->ps;
++	ent->sig = sig;
++	ent->shm_epoch = accel_autobind_cache_epoch;
++	ent->restart_time = accel_autobind_cache_restart_time;
++	ent->trivially_linked = triv;
++	ent->single_decl_op = single_decl;
++	ent->single_triv_ce = NULL;
++	ent->single_triv_key = NULL;
++	if (triv && fr->ps->script.class_table.nNumUsed == 1) {
++		const Bucket *b = &fr->ps->script.class_table.arData[0];
++		zend_class_entry *pce = Z_PTR(b->val);
++		if ((pce->ce_flags & ZEND_ACC_LINKED) && b->key && ZSTR_VAL(b->key)[0]) {
++			ent->single_triv_ce = pce;
++			ent->single_triv_key = b->key;
++		}
++	}
++
++	zend_string *pkey = zend_string_init(ZSTR_VAL(lc_name), ZSTR_LEN(lc_name), 1);
++	zend_hash_update_ptr(sub, pkey, ent);
++	zend_string_release_ex(pkey, 1);
++	accel_autobind_stat_learns++;
++}
++#endif /* !ZTS */
++
++
+ static zend_always_inline zend_inheritance_cache_entry* zend_accel_inheritance_cache_find(zend_inheritance_cache_entry *entry, zend_class_entry *ce, zend_class_entry *parent, zend_class_entry **traits_and_interfaces, bool *needs_autoload_ptr)
+ {
+ 	uint32_t i;
+@@ -2672,6 +4375,13 @@
+ 	}
+ 
+ 	/* PHP-5.4 and above return "double", but we use 1 sec precision */
++#ifndef ZTS
++	accel_autobind_depth = 0;
++	accel_autobind_reset_req_cache(false);
++	if (accel_autobind_enabled > 0 && accel_autobind_cache_inited && ZCG(accelerator_enabled) && !file_cache_only) {
++		accel_autobind_check_epoch(true);
++	}
++#endif
+ 	ZCG(auto_globals_mask) = 0;
+ 	ZCG(request_time) = (time_t)sapi_get_request_time();
+ 	ZCG(cache_opline) = NULL;
+@@ -2803,12 +4513,16 @@
+ 	return SUCCESS;
+ }
+ 
+-#ifdef HAVE_JIT
+ void accel_deactivate(void)
+ {
++#ifndef ZTS
++	accel_autobind_reset_req_cache(true);
++	accel_autobind_dump_stats();
++#endif
++#ifdef HAVE_JIT
+ 	zend_jit_deactivate();
+-}
+ #endif
++}
+ 
+ zend_result accel_post_deactivate(void)
+ {
+@@ -3393,6 +5107,14 @@
+ 	}
+ 
+ 	accel_startup_ok = true;
++#ifndef ZTS
++	accel_autobind_init();
++	if (accel_autobind_enabled > 0) {
++		php_spl_autoload_fast_hook = accel_autobind_fast;
++		php_spl_autoload_before_hook = accel_autobind_before;
++		php_spl_autoload_after_hook = accel_autobind_after;
++	}
++#endif
+ 
+ 	/* Override file_exists(), is_file() and is_readable() */
+ 	zend_accel_override_file_functions();
+@@ -3446,6 +5168,9 @@
+ 	zend_jit_shutdown();
+ #endif
+ 
++#ifndef ZTS
++	accel_autobind_shutdown();
++#endif
+ 	zend_accel_blacklist_shutdown(&accel_blacklist);
+ 
+ 	if (!ZCG(enabled) || !accel_startup_ok) {
+@@ -5090,11 +6815,7 @@
+ 	accel_startup,					   		/* startup */
+ 	NULL,									/* shutdown */
+ 	accel_activate,							/* per-script activation */
+-#ifdef HAVE_JIT
+ 	accel_deactivate,                       /* per-script deactivation */
+-#else
+-	NULL,									/* per-script deactivation */
+-#endif
+ 	NULL,									/* message handler */
+ 	NULL,									/* op_array handler */
+ 	NULL,									/* extended statement handler */
+--- a/ext/spl/php_spl.h	2026-12-04 03:31:10.718899609 +0700
++++ b/ext/spl/php_spl.h	2026-12-05 10:50:36.390793659 +0700
+@@ -32,4 +32,21 @@
+ 
+ PHPAPI zend_string *php_spl_object_hash(zend_object *obj);
+ 
++/* OPcache pure-class autoload fast-path hooks */
++typedef zend_class_entry *(*php_spl_autoload_fast_hook_t)(
++	zend_string *class_name, zend_string *lc_name,
++	zend_function *func, zend_object *obj, zend_class_entry *ce, uint64_t prefix_sig);
++typedef void (*php_spl_autoload_before_hook_t)(zend_function *func, zend_object *obj, uint64_t prefix_sig);
++typedef void (*php_spl_autoload_after_hook_t)(
++	zend_string *class_name, zend_string *lc_name,
++	zend_function *func, zend_object *obj, zend_class_entry *ce, uint64_t prefix_sig,
++	zend_class_entry *found_ce);
++
++extern PHPAPI php_spl_autoload_fast_hook_t php_spl_autoload_fast_hook;
++extern PHPAPI php_spl_autoload_before_hook_t php_spl_autoload_before_hook;
++extern PHPAPI php_spl_autoload_after_hook_t php_spl_autoload_after_hook;
++
++PHPAPI void php_spl_snapshot_get(HashTable **fns_out, zend_string **exts_out);
++PHPAPI void php_spl_snapshot_set(HashTable *fns, zend_string *exts);
++
+ #endif /* PHP_SPL_H */
+--- a/ext/spl/php_spl.c	2026-12-04 03:31:10.718899609 +0700
++++ b/ext/spl/php_spl.c	2026-12-05 10:50:36.390793659 +0700
+@@ -410,6 +410,17 @@
+ 		&& alfi1->closure == alfi2->closure;
+ }
+ 
++PHPAPI php_spl_autoload_fast_hook_t php_spl_autoload_fast_hook = NULL;
++PHPAPI php_spl_autoload_before_hook_t php_spl_autoload_before_hook = NULL;
++PHPAPI php_spl_autoload_after_hook_t php_spl_autoload_after_hook = NULL;
++
++static zend_always_inline uint64_t php_spl_autoload_mix_u64(uint64_t h, uint64_t v)
++{
++	h ^= v;
++	h *= UINT64_C(1099511628211);
++	return h;
++}
++
+ static zend_class_entry *spl_perform_autoload(zend_string *class_name, zend_string *lc_name) {
+ 	if (!spl_autoload_functions) {
+ 		return NULL;
+@@ -419,6 +430,7 @@
+ 	 * because autoloaders may be added/removed during autoloading. */
+ 	HashPosition pos;
+ 	zend_hash_internal_pointer_reset_ex(spl_autoload_functions, &pos);
++	uint64_t prefix_sig = UINT64_C(14695981039346656037);
+ 	while (1) {
+ 		autoload_func_info *alfi =
+ 			zend_hash_get_current_data_ptr_ex(spl_autoload_functions, &pos);
+@@ -426,6 +438,25 @@
+ 			break;
+ 		}
+ 
++		uintptr_t fn_id = (alfi->func_ptr->type == ZEND_USER_FUNCTION)
++			? (uintptr_t)alfi->func_ptr->op_array.opcodes
++			: (uintptr_t)alfi->func_ptr->internal_function.handler;
++		prefix_sig = php_spl_autoload_mix_u64(prefix_sig, fn_id);
++		if (alfi->ce && alfi->ce->name) {
++			prefix_sig = php_spl_autoload_mix_u64(prefix_sig, ZSTR_HASH(alfi->ce->name));
++		}
++
++		if (EXPECTED(php_spl_autoload_fast_hook != NULL)) {
++			zend_class_entry *fast_ce = php_spl_autoload_fast_hook(
++				class_name, lc_name, alfi->func_ptr, alfi->obj, alfi->ce, prefix_sig);
++			if (fast_ce) {
++				return fast_ce;
++			}
++			if (UNEXPECTED(EG(exception))) {
++				break;
++			}
++		}
++
+ 		zend_function *func = alfi->func_ptr;
+ 		if (UNEXPECTED(func->common.fn_flags & ZEND_ACC_CALL_VIA_TRAMPOLINE)) {
+ 			func = emalloc(sizeof(zend_op_array));
+@@ -433,20 +464,33 @@
+ 			zend_string_addref(func->op_array.function_name);
+ 		}
+ 
++		if (EXPECTED(php_spl_autoload_before_hook != NULL)) {
++			php_spl_autoload_before_hook(alfi->func_ptr, alfi->obj, prefix_sig);
++		}
++
+ 		zval param;
+ 		ZVAL_STR(&param, class_name);
+ 		zend_call_known_function(func, alfi->obj, alfi->ce, NULL, 1, &param, NULL);
++
++		zend_class_entry *found_ce = NULL;
++		if (!EG(exception)) {
++			if (ZSTR_HAS_CE_CACHE(class_name) && ZSTR_GET_CE_CACHE(class_name)) {
++				found_ce = (zend_class_entry*)ZSTR_GET_CE_CACHE(class_name);
++			} else {
++				found_ce = zend_hash_find_ptr(EG(class_table), lc_name);
++			}
++		}
++
++		if (EXPECTED(php_spl_autoload_after_hook != NULL)) {
++			php_spl_autoload_after_hook(
++				class_name, lc_name, alfi->func_ptr, alfi->obj, alfi->ce, prefix_sig, found_ce);
++		}
++
+ 		if (EG(exception)) {
+ 			break;
+ 		}
+-
+-		if (ZSTR_HAS_CE_CACHE(class_name) &&  ZSTR_GET_CE_CACHE(class_name)) {
+-			return (zend_class_entry*)ZSTR_GET_CE_CACHE(class_name);
+-		} else {
+-			zend_class_entry *ce = zend_hash_find_ptr(EG(class_table), lc_name);
+-			if (ce) {
+-				return ce;
+-			}
++		if (found_ce) {
++			return found_ce;
+ 		}
+ 
+ 		zend_hash_move_forward_ex(spl_autoload_functions, &pos);

@@ -1,0 +1,38 @@
+{
+  "passed": 28,
+  "total": 28,
+  "gates": {
+    "A02-env": true,
+    "A02-superglobal": true,
+    "A02-static-prop": true,
+    "A02-func-static": true,
+    "A02-helper-fn": true,
+    "A02-dynamic-call": true,
+    "A02-define-const": true,
+    "A02-cwd": true,
+    "A03-mid-inreq-dyn": true,
+    "A03-mid-large": true,
+    "A03-nested-assoc": true,
+    "A03-ref-inside": true,
+    "A04-miss-state": true,
+    "C27-inherit-override": true,
+    "C27-lsb-static": true,
+    "C27-prop-hook": true,
+    "C27-lazy-obj": true,
+    "C27-fs-edit-reset": true,
+    "POS-composer-hits": true,
+    "A05-live-resource": true,
+    "C27-snap-reflfiber": true,
+    "C27-snap-lazyobj": true,
+    "A06-handle-dtor": true,
+    "A06-reuse-native": true,
+    "C27-dtor-spawns-obj": true,
+    "C27-dtor-throws": true,
+    "C27-dtor-opens-res": true,
+    "C27-fatal-recovery": true
+  },
+  "meta": {
+    "autobind_stat": "hits=19 misses=55 learns=21 inv=2 triv=19 direct_link=0 impure=0 sigs=2 entries=3",
+    "composer_delta_hits": 8
+  }
+}

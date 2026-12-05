@@ -1,0 +1,403 @@
+{
+  "host": "Hetzner CPX42 (AMD EPYC-Genoa, Linux 6.8, 4 pinned PHP-FPM workers)",
+  "php_version": "8.4.28",
+  "checkpoint": "CK28 (post-CK26/CK27/CK28 hardening)",
+  "elapsed_sec": 95.4,
+  "autobind_standalone": {
+    "custom_psr4_160cls_c4": {
+      "stock": {
+        "rps": 4659.975,
+        "p50_ms": 0.665,
+        "fpm_cpu_ms": 0.631,
+        "fpm_ins_m": 1.02,
+        "fpm_cyc_m": 0.698,
+        "pss_mib": 3.74
+      },
+      "ck28_ab": {
+        "rps": 5965.875,
+        "p50_ms": 0.55,
+        "fpm_cpu_ms": 0.269,
+        "fpm_ins_m": 0.55,
+        "fpm_cyc_m": 0.28,
+        "pss_mib": 4.08
+      },
+      "speedup": 1.28,
+      "cpu_delta_pct": -57.37,
+      "ins_delta_pct": -46.08,
+      "round_wins": "4/4"
+    },
+    "laravel_cached_c4_ab": {
+      "stock": {
+        "rps": 862.375,
+        "p50_ms": 4.185,
+        "fpm_cpu_ms": 4.104,
+        "fpm_ins_m": 14.598,
+        "fpm_cyc_m": 11.547,
+        "pss_mib": 11.775
+      },
+      "ck28_ab": {
+        "rps": 949.175,
+        "p50_ms": 3.808,
+        "fpm_cpu_ms": 3.758,
+        "fpm_ins_m": 13.933,
+        "fpm_cyc_m": 10.555,
+        "pss_mib": 11.145
+      },
+      "speedup": 1.101,
+      "cpu_delta_pct": -8.43,
+      "ins_delta_pct": -4.56,
+      "round_wins": "3/4"
+    },
+    "symfony_auth_c4_ab": {
+      "stock": {
+        "rps": 1135.95,
+        "p50_ms": 3.143,
+        "fpm_cpu_ms": 2.913,
+        "fpm_ins_m": 7.848,
+        "fpm_cyc_m": 7.83,
+        "pss_mib": 15.9
+      },
+      "ck28_ab": {
+        "rps": 1193.125,
+        "p50_ms": 2.955,
+        "fpm_cpu_ms": 2.75,
+        "fpm_ins_m": 7.303,
+        "fpm_cyc_m": 7.252,
+        "pss_mib": 15.19
+      },
+      "speedup": 1.05,
+      "cpu_delta_pct": -5.6,
+      "ins_delta_pct": -6.94,
+      "round_wins": "3/4"
+    },
+    "_autobind_stat": "hits=5635 misses=161 learns=161 inv=0 triv=2835 direct_link=2800 impure=0 sigs=1 entries=161"
+  },
+  "unified_laravel_symfony": {
+    "laravel_cached_c4": {
+      "stock": {
+        "rps": 487.55,
+        "p50_ms": 7.745,
+        "p95_ms": 10.095,
+        "fpm_cpu_ms": 6.733,
+        "fpm_ins_m": 23.712,
+        "fpm_cyc_m": 18.885,
+        "pss_mib": 11.748
+      },
+      "ck28_full": {
+        "rps": 930.85,
+        "p50_ms": 3.942,
+        "p95_ms": 6.558,
+        "fpm_cpu_ms": 3.017,
+        "fpm_ins_m": 7.693,
+        "fpm_cyc_m": 7.01,
+        "pss_mib": 15.14
+      },
+      "speedup": 1.909,
+      "p50_delta_pct": -49.1,
+      "cpu_delta_pct": -55.2,
+      "ins_delta_pct": -67.6,
+      "pss_delta_mib": 3.39,
+      "round_wins": "4/4"
+    },
+    "laravel_mixed_c4": {
+      "stock": {
+        "rps": 594.275,
+        "p50_ms": 6.297,
+        "p95_ms": 10.575,
+        "fpm_cpu_ms": 5.475,
+        "fpm_ins_m": 18.285,
+        "fpm_cyc_m": 15.312,
+        "pss_mib": 13.098
+      },
+      "ck28_full": {
+        "rps": 1190.05,
+        "p50_ms": 2.907,
+        "p95_ms": 6.245,
+        "fpm_cpu_ms": 2.192,
+        "fpm_ins_m": 3.998,
+        "fpm_cyc_m": 4.86,
+        "pss_mib": 16.06
+      },
+      "speedup": 2.003,
+      "p50_delta_pct": -53.8,
+      "cpu_delta_pct": -60.0,
+      "ins_delta_pct": -78.1,
+      "pss_delta_mib": 2.96,
+      "round_wins": "4/4"
+    },
+    "laravel_mixed_c16": {
+      "stock": {
+        "rps": 591.075,
+        "p50_ms": 25.822,
+        "p95_ms": 35.587,
+        "fpm_cpu_ms": 5.385,
+        "fpm_ins_m": 18.01,
+        "fpm_cyc_m": 15.285,
+        "pss_mib": 13.11
+      },
+      "ck28_full": {
+        "rps": 1203.875,
+        "p50_ms": 12.45,
+        "p95_ms": 18.832,
+        "fpm_cpu_ms": 2.153,
+        "fpm_ins_m": 3.87,
+        "fpm_cyc_m": 4.857,
+        "pss_mib": 16.06
+      },
+      "speedup": 2.037,
+      "p50_delta_pct": -51.8,
+      "cpu_delta_pct": -60.0,
+      "ins_delta_pct": -78.5,
+      "pss_delta_mib": 2.95,
+      "round_wins": "4/4"
+    },
+    "_laravel_snap_stat": "active=1 captures=1 restores=2048 snap_chunks=1 snap_pages=352 snap_kib=1408 map_ptr_slots=12008 obj_top=1409 avg_restore_us=21.6 avg_teardown_us=444.6 post_objs_freed=12108 post_res_closed=165",
+    "symfony_auth_c4": {
+      "stock": {
+        "rps": 1046.475,
+        "p50_ms": 3.453,
+        "p95_ms": 5.713,
+        "fpm_cpu_ms": 3.188,
+        "fpm_ins_m": 7.848,
+        "fpm_cyc_m": 8.867,
+        "pss_mib": 9.012
+      },
+      "ck28_full": {
+        "rps": 2242.55,
+        "p50_ms": 1.48,
+        "p95_ms": 3.23,
+        "fpm_cpu_ms": 1.337,
+        "fpm_ins_m": 3.052,
+        "fpm_cyc_m": 3.17,
+        "pss_mib": 13.42
+      },
+      "speedup": 2.143,
+      "p50_delta_pct": -57.1,
+      "cpu_delta_pct": -58.1,
+      "ins_delta_pct": -61.1,
+      "pss_delta_mib": 4.41,
+      "round_wins": "4/4"
+    },
+    "symfony_mixed_c4": {
+      "stock": {
+        "rps": 933.425,
+        "p50_ms": 3.835,
+        "p95_ms": 6.478,
+        "fpm_cpu_ms": 3.683,
+        "fpm_ins_m": 9.223,
+        "fpm_cyc_m": 10.395,
+        "pss_mib": 10.69
+      },
+      "ck28_full": {
+        "rps": 1847.075,
+        "p50_ms": 1.89,
+        "p95_ms": 3.558,
+        "fpm_cpu_ms": 1.716,
+        "fpm_ins_m": 4.45,
+        "fpm_cyc_m": 4.422,
+        "pss_mib": 13.7
+      },
+      "speedup": 1.979,
+      "p50_delta_pct": -50.7,
+      "cpu_delta_pct": -53.4,
+      "ins_delta_pct": -51.8,
+      "pss_delta_mib": 3.01,
+      "round_wins": "4/4"
+    },
+    "_symfony_snap_stat": "active=1 captures=1 restores=1216 snap_chunks=1 snap_pages=308 snap_kib=1232 map_ptr_slots=7126 obj_top=1075 avg_restore_us=19.4 avg_teardown_us=385.5 post_objs_freed=20929 post_res_closed=0"
+  },
+  "unified_wordpress_mariadb": {
+    "wp_post_c4": {
+      "stock": {
+        "rps": 75.8,
+        "p50_ms": 51.68,
+        "p95_ms": 58.87,
+        "cpu_ms": 42.09,
+        "ins_m": 197.05,
+        "pss_mib": 20.8,
+        "errs": 0,
+        "rounds": [
+          {
+            "rps": 74.2,
+            "p50_ms": 51.95,
+            "p95_ms": 61.06,
+            "cpu_ms": 42.56,
+            "ins_m": 197.14,
+            "pss_mib": 20.78,
+            "errs": 0
+          },
+          {
+            "rps": 79.3,
+            "p50_ms": 49.58,
+            "p95_ms": 55.44,
+            "cpu_ms": 40.37,
+            "ins_m": null,
+            "pss_mib": 20.79,
+            "errs": 0
+          },
+          {
+            "rps": 75.2,
+            "p50_ms": 51.99,
+            "p95_ms": 59.08,
+            "cpu_ms": 43.56,
+            "ins_m": 196.96,
+            "pss_mib": 20.8,
+            "errs": 0
+          },
+          {
+            "rps": 76.5,
+            "p50_ms": 51.41,
+            "p95_ms": 58.66,
+            "cpu_ms": 41.62,
+            "ins_m": null,
+            "pss_mib": 20.82,
+            "errs": 0
+          }
+        ]
+      },
+      "ck28_full": {
+        "rps": 114.1,
+        "p50_ms": 33.75,
+        "p95_ms": 40.34,
+        "cpu_ms": 26.62,
+        "ins_m": 102.11,
+        "pss_mib": 31.44,
+        "errs": 0,
+        "rounds": [
+          {
+            "rps": 115.2,
+            "p50_ms": 33.25,
+            "p95_ms": 41.35,
+            "cpu_ms": 26.56,
+            "ins_m": 102.12,
+            "pss_mib": 31.44,
+            "errs": 0
+          },
+          {
+            "rps": 117.4,
+            "p50_ms": 33.01,
+            "p95_ms": 38.34,
+            "cpu_ms": 26.38,
+            "ins_m": null,
+            "pss_mib": 31.44,
+            "errs": 0
+          },
+          {
+            "rps": 110.4,
+            "p50_ms": 34.69,
+            "p95_ms": 41.2,
+            "cpu_ms": 27.81,
+            "ins_m": 102.1,
+            "pss_mib": 31.44,
+            "errs": 0
+          },
+          {
+            "rps": 113.0,
+            "p50_ms": 34.25,
+            "p95_ms": 39.47,
+            "cpu_ms": 26.69,
+            "ins_m": null,
+            "pss_mib": 31.44,
+            "errs": 0
+          }
+        ]
+      }
+    },
+    "wp_rest_c4": {
+      "stock": {
+        "rps": 119.2,
+        "p50_ms": 32.66,
+        "p95_ms": 39.36,
+        "cpu_ms": 25.5,
+        "ins_m": 108.53,
+        "pss_mib": 19.52,
+        "errs": 0,
+        "rounds": [
+          {
+            "rps": 119.1,
+            "p50_ms": 32.5,
+            "p95_ms": 39.16,
+            "cpu_ms": 25.55,
+            "ins_m": 108.56,
+            "pss_mib": 19.52,
+            "errs": 0
+          },
+          {
+            "rps": 119.2,
+            "p50_ms": 32.81,
+            "p95_ms": 39.59,
+            "cpu_ms": 25.45,
+            "ins_m": null,
+            "pss_mib": 19.52,
+            "errs": 0
+          },
+          {
+            "rps": 114.0,
+            "p50_ms": 34.2,
+            "p95_ms": 39.57,
+            "cpu_ms": 26.75,
+            "ins_m": 108.5,
+            "pss_mib": 19.52,
+            "errs": 0
+          },
+          {
+            "rps": 125.6,
+            "p50_ms": 30.89,
+            "p95_ms": 38.12,
+            "cpu_ms": 23.65,
+            "ins_m": null,
+            "pss_mib": 19.52,
+            "errs": 0
+          }
+        ]
+      },
+      "ck28_full": {
+        "rps": 176.7,
+        "p50_ms": 21.9,
+        "p95_ms": 26.22,
+        "cpu_ms": 16.38,
+        "ins_m": 62.16,
+        "pss_mib": 31.23,
+        "errs": 0,
+        "rounds": [
+          {
+            "rps": 177.0,
+            "p50_ms": 21.85,
+            "p95_ms": 24.63,
+            "cpu_ms": 16.1,
+            "ins_m": 62.18,
+            "pss_mib": 31.23,
+            "errs": 0
+          },
+          {
+            "rps": 176.4,
+            "p50_ms": 21.95,
+            "p95_ms": 26.59,
+            "cpu_ms": 16.5,
+            "ins_m": null,
+            "pss_mib": 31.23,
+            "errs": 0
+          },
+          {
+            "rps": 174.6,
+            "p50_ms": 22.43,
+            "p95_ms": 26.88,
+            "cpu_ms": 17.05,
+            "ins_m": 62.14,
+            "pss_mib": 31.23,
+            "errs": 0
+          },
+          {
+            "rps": 177.7,
+            "p50_ms": 21.72,
+            "p95_ms": 25.85,
+            "cpu_ms": 16.25,
+            "ins_m": null,
+            "pss_mib": 31.23,
+            "errs": 0
+          }
+        ]
+      }
+    }
+  }
+}

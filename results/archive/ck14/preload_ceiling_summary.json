@@ -1,0 +1,577 @@
+{
+  "laravel-multi": {
+    "arms": {
+      "stock-default": {
+        "steady_ms": 2.6909,
+        "cum_ms": 3.1619,
+        "user_ms": 2.0792,
+        "sys_ms": 0.6167,
+        "ins_m": 4.049,
+        "cyc_m": 5.195,
+        "cpi": 1.283,
+        "pss_mib": 14.27
+      },
+      "aa-stock": {
+        "steady_ms": 2.7075,
+        "cum_ms": 3.0841,
+        "user_ms": 2.0833,
+        "sys_ms": 0.625,
+        "ins_m": 4.049,
+        "cyc_m": 5.235,
+        "cpi": 1.293,
+        "pss_mib": 14.26
+      },
+      "novalidate": {
+        "steady_ms": 2.6376,
+        "cum_ms": 3.0654,
+        "user_ms": 2.025,
+        "sys_ms": 0.6208,
+        "ins_m": 4.047,
+        "cyc_m": 5.097,
+        "cpi": 1.259,
+        "pss_mib": 14.25
+      },
+      "stock-preload": {
+        "steady_ms": 1.91,
+        "cum_ms": 1.9963,
+        "user_ms": 1.6792,
+        "sys_ms": 0.225,
+        "ins_m": 3.475,
+        "cyc_m": 4.253,
+        "cpi": 1.224,
+        "pss_mib": 9.58
+      }
+    },
+    "contrasts": {
+      "aa-stock": {
+        "steady_cpu": [
+          -0.82,
+          -7.11,
+          6.25
+        ],
+        "cum_cpu": [
+          2.5,
+          -3.69,
+          9.03
+        ],
+        "steady_ins": [
+          0.0,
+          -0.01,
+          0.01
+        ],
+        "steady_cyc": [
+          -0.79,
+          -4.77,
+          3.18
+        ],
+        "wins": "2/6"
+      },
+      "novalidate": {
+        "steady_cpu": [
+          1.82,
+          -1.71,
+          5.18
+        ],
+        "cum_cpu": [
+          3.19,
+          -1.6,
+          8.16
+        ],
+        "steady_ins": [
+          0.05,
+          0.05,
+          0.06
+        ],
+        "steady_cyc": [
+          1.87,
+          0.1,
+          3.86
+        ],
+        "wins": "4/6"
+      },
+      "stock-preload": {
+        "steady_cpu": [
+          29.14,
+          24.56,
+          33.66
+        ],
+        "cum_cpu": [
+          37.16,
+          32.65,
+          41.46
+        ],
+        "steady_ins": [
+          14.17,
+          14.16,
+          14.18
+        ],
+        "steady_cyc": [
+          18.2,
+          14.32,
+          22.19
+        ],
+        "wins": "6/6"
+      }
+    }
+  },
+  "symfony-multi": {
+    "arms": {
+      "stock-default": {
+        "steady_ms": 2.46,
+        "cum_ms": 2.6874,
+        "user_ms": 1.8042,
+        "sys_ms": 0.6542,
+        "ins_m": 3.076,
+        "cyc_m": 4.961,
+        "cpi": 1.613,
+        "pss_mib": 10.62
+      },
+      "aa-stock": {
+        "steady_ms": 2.5452,
+        "cum_ms": 2.7681,
+        "user_ms": 1.8583,
+        "sys_ms": 0.6792,
+        "ins_m": 3.076,
+        "cyc_m": 5.1,
+        "cpi": 1.658,
+        "pss_mib": 10.62
+      },
+      "novalidate": {
+        "steady_ms": 2.5265,
+        "cum_ms": 2.7162,
+        "user_ms": 1.8375,
+        "sys_ms": 0.6917,
+        "ins_m": 3.074,
+        "cyc_m": 5.042,
+        "cpi": 1.64,
+        "pss_mib": 10.62
+      },
+      "stock-preload": {
+        "steady_ms": 1.7047,
+        "cum_ms": 1.7726,
+        "user_ms": 1.4167,
+        "sys_ms": 0.2917,
+        "ins_m": 2.203,
+        "cyc_m": 3.839,
+        "cpi": 1.743,
+        "pss_mib": 8.19
+      }
+    },
+    "contrasts": {
+      "aa-stock": {
+        "steady_cpu": [
+          -3.48,
+          -7.34,
+          0.23
+        ],
+        "cum_cpu": [
+          -3.16,
+          -7.7,
+          1.68
+        ],
+        "steady_ins": [
+          0.0,
+          -0.0,
+          0.0
+        ],
+        "steady_cyc": [
+          -2.79,
+          -4.86,
+          -0.79
+        ],
+        "wins": "2/6"
+      },
+      "novalidate": {
+        "steady_cpu": [
+          -2.61,
+          -6.78,
+          1.92
+        ],
+        "cum_cpu": [
+          -1.17,
+          -6.55,
+          4.85
+        ],
+        "steady_ins": [
+          0.07,
+          0.07,
+          0.08
+        ],
+        "steady_cyc": [
+          -1.57,
+          -4.75,
+          1.74
+        ],
+        "wins": "2/6"
+      },
+      "stock-preload": {
+        "steady_cpu": [
+          30.7,
+          27.92,
+          33.58
+        ],
+        "cum_cpu": [
+          33.95,
+          31.58,
+          36.39
+        ],
+        "steady_ins": [
+          28.39,
+          28.38,
+          28.39
+        ],
+        "steady_cyc": [
+          22.64,
+          20.13,
+          25.1
+        ],
+        "wins": "6/6"
+      }
+    }
+  },
+  "laravel-alt": {
+    "arms": {
+      "stock-default": {
+        "steady_ms": 3.0891,
+        "cum_ms": 3.4492,
+        "user_ms": 2.4635,
+        "sys_ms": 0.6198,
+        "ins_m": 6.131,
+        "cyc_m": 7.004,
+        "cpi": 1.142,
+        "pss_mib": 14.21
+      },
+      "aa-stock": {
+        "steady_ms": 3.0447,
+        "cum_ms": 3.384,
+        "user_ms": 2.3542,
+        "sys_ms": 0.6719,
+        "ins_m": 6.131,
+        "cyc_m": 6.955,
+        "cpi": 1.134,
+        "pss_mib": 14.23
+      },
+      "novalidate": {
+        "steady_ms": 3.1055,
+        "cum_ms": 3.4181,
+        "user_ms": 2.4844,
+        "sys_ms": 0.6198,
+        "ins_m": 6.129,
+        "cyc_m": 7.113,
+        "cpi": 1.161,
+        "pss_mib": 14.21
+      },
+      "stock-preload": {
+        "steady_ms": 2.3066,
+        "cum_ms": 2.3357,
+        "user_ms": 2.1094,
+        "sys_ms": 0.1979,
+        "ins_m": 5.327,
+        "cyc_m": 5.884,
+        "cpi": 1.104,
+        "pss_mib": 9.51
+      }
+    },
+    "contrasts": {
+      "aa-stock": {
+        "steady_cpu": [
+          1.31,
+          -2.59,
+          4.23
+        ],
+        "cum_cpu": [
+          1.94,
+          -2.37,
+          6.2
+        ],
+        "steady_ins": [
+          0.0,
+          -0.01,
+          0.01
+        ],
+        "steady_cyc": [
+          0.66,
+          -1.13,
+          2.45
+        ],
+        "wins": "5/6"
+      },
+      "novalidate": {
+        "steady_cpu": [
+          -0.6,
+          -4.03,
+          3.67
+        ],
+        "cum_cpu": [
+          0.84,
+          -1.77,
+          3.52
+        ],
+        "steady_ins": [
+          0.04,
+          0.04,
+          0.05
+        ],
+        "steady_cyc": [
+          -1.55,
+          -3.85,
+          1.17
+        ],
+        "wins": "1/6"
+      },
+      "stock-preload": {
+        "steady_cpu": [
+          25.36,
+          19.16,
+          31.09
+        ],
+        "cum_cpu": [
+          32.27,
+          27.73,
+          36.51
+        ],
+        "steady_ins": [
+          13.11,
+          13.11,
+          13.12
+        ],
+        "steady_cyc": [
+          16.04,
+          12.38,
+          19.75
+        ],
+        "wins": "6/6"
+      }
+    }
+  },
+  "symfony-report": {
+    "arms": {
+      "stock-default": {
+        "steady_ms": 2.3781,
+        "cum_ms": 2.618,
+        "user_ms": 1.7188,
+        "sys_ms": 0.6615,
+        "ins_m": 3.051,
+        "cyc_m": 4.887,
+        "cpi": 1.602,
+        "pss_mib": 10.54
+      },
+      "aa-stock": {
+        "steady_ms": 2.3636,
+        "cum_ms": 2.5762,
+        "user_ms": 1.7135,
+        "sys_ms": 0.6458,
+        "ins_m": 3.051,
+        "cyc_m": 4.86,
+        "cpi": 1.593,
+        "pss_mib": 10.53
+      },
+      "novalidate": {
+        "steady_ms": 2.406,
+        "cum_ms": 2.5868,
+        "user_ms": 1.7344,
+        "sys_ms": 0.6771,
+        "ins_m": 3.046,
+        "cyc_m": 4.887,
+        "cpi": 1.604,
+        "pss_mib": 10.47
+      },
+      "stock-preload": {
+        "steady_ms": 1.5695,
+        "cum_ms": 1.6222,
+        "user_ms": 1.3177,
+        "sys_ms": 0.2552,
+        "ins_m": 2.227,
+        "cyc_m": 3.714,
+        "cpi": 1.668,
+        "pss_mib": 8.18
+      }
+    },
+    "contrasts": {
+      "aa-stock": {
+        "steady_cpu": [
+          0.89,
+          -3.62,
+          5.18
+        ],
+        "cum_cpu": [
+          1.79,
+          -2.65,
+          6.4
+        ],
+        "steady_ins": [
+          0.0,
+          0.0,
+          0.01
+        ],
+        "steady_cyc": [
+          0.66,
+          -2.28,
+          3.31
+        ],
+        "wins": "4/6"
+      },
+      "novalidate": {
+        "steady_cpu": [
+          -1.31,
+          -5.27,
+          2.65
+        ],
+        "cum_cpu": [
+          1.1,
+          -2.56,
+          4.42
+        ],
+        "steady_ins": [
+          0.15,
+          0.15,
+          0.15
+        ],
+        "steady_cyc": [
+          -0.02,
+          -1.97,
+          2.53
+        ],
+        "wins": "2/6"
+      },
+      "stock-preload": {
+        "steady_cpu": [
+          34.04,
+          31.99,
+          36.77
+        ],
+        "cum_cpu": [
+          38.17,
+          35.72,
+          40.44
+        ],
+        "steady_ins": [
+          27.02,
+          27.02,
+          27.02
+        ],
+        "steady_cyc": [
+          24.03,
+          21.83,
+          27.04
+        ],
+        "wins": "6/6"
+      }
+    }
+  },
+  "wp-multi": {
+    "arms": {
+      "stock-default": {
+        "steady_ms": 77.7326,
+        "cum_ms": 105.4672,
+        "user_ms": 74.6667,
+        "sys_ms": 3.0,
+        "ins_m": 204.083,
+        "cyc_m": 200.094,
+        "cpi": 0.98,
+        "pss_mib": 44.19
+      },
+      "aa-stock": {
+        "steady_ms": 79.8693,
+        "cum_ms": 96.3699,
+        "user_ms": 77.0,
+        "sys_ms": 3.1111,
+        "ins_m": 204.095,
+        "cyc_m": 201.657,
+        "cpi": 0.988,
+        "pss_mib": 44.19
+      },
+      "novalidate": {
+        "steady_ms": 79.064,
+        "cum_ms": 97.0945,
+        "user_ms": 75.7222,
+        "sys_ms": 3.2778,
+        "ins_m": 204.031,
+        "cyc_m": 198.737,
+        "cpi": 0.974,
+        "pss_mib": 44.17
+      },
+      "stock-preload": {
+        "steady_ms": 75.9411,
+        "cum_ms": 85.7079,
+        "user_ms": 72.6667,
+        "sys_ms": 3.2222,
+        "ins_m": 199.884,
+        "cyc_m": 196.853,
+        "cpi": 0.985,
+        "pss_mib": 29.4
+      }
+    },
+    "contrasts": {
+      "aa-stock": {
+        "steady_cpu": [
+          -2.0,
+          -12.8,
+          7.18
+        ],
+        "cum_cpu": [
+          6.45,
+          -4.19,
+          18.57
+        ],
+        "steady_ins": [
+          -0.01,
+          -0.01,
+          -0.0
+        ],
+        "steady_cyc": [
+          -0.6,
+          -6.04,
+          3.89
+        ],
+        "wins": "3/6"
+      },
+      "novalidate": {
+        "steady_cpu": [
+          -1.64,
+          -6.49,
+          2.74
+        ],
+        "cum_cpu": [
+          5.79,
+          -1.95,
+          16.96
+        ],
+        "steady_ins": [
+          0.03,
+          0.02,
+          0.03
+        ],
+        "steady_cyc": [
+          0.74,
+          -2.51,
+          3.2
+        ],
+        "wins": "3/6"
+      },
+      "stock-preload": {
+        "steady_cpu": [
+          2.24,
+          -1.56,
+          5.7
+        ],
+        "cum_cpu": [
+          16.71,
+          7.86,
+          30.75
+        ],
+        "steady_ins": [
+          2.06,
+          2.05,
+          2.06
+        ],
+        "steady_cyc": [
+          1.63,
+          -0.84,
+          3.95
+        ],
+        "wins": "4/6"
+      }
+    }
+  }
+}

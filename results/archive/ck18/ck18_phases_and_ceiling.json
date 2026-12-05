@@ -1,0 +1,440 @@
+{
+  "laravel_phases": {
+    "cached_detail": {
+      "app": "laravel12",
+      "uri": "/api/products/42",
+      "status": 200.0,
+      "wall_us": {
+        "autoload": 133.82,
+        "app_create": 323.41,
+        "kernel_bootstrap": 2912.27,
+        "total_boot": 3369.49,
+        "handle_total": 2347.14,
+        "sql_only": 0.0,
+        "terminate": 173.48,
+        "total_php": 6055.61
+      },
+      "cpu": {
+        "boot": {
+          "user_us": 3085.88,
+          "sys_us": 284.46,
+          "cpu_us": 3370.33
+        },
+        "handle_and_term": {
+          "user_us": 2127.96,
+          "sys_us": 250.25,
+          "cpu_us": 2378.21
+        },
+        "total": {
+          "user_us": 5213.83,
+          "sys_us": 534.71,
+          "cpu_us": 5748.54
+        }
+      },
+      "sql_count": 0.0,
+      "heap": {
+        "boot_used_kib": 681.2,
+        "boot_real_kib": 2133.33,
+        "end_used_kib": 830.1,
+        "peak_used_kib": 928.66,
+        "delta_req_kib": 148.9,
+        "files_boot": 345.0,
+        "files_end": 480.0,
+        "classes_boot": 408.0,
+        "classes_end": 493.0,
+        "user_funcs_boot": 207.0,
+        "user_funcs_end": 207.0
+      }
+    },
+    "uncached_detail": {
+      "app": "laravel12",
+      "uri": "/api/products/4200/live",
+      "status": 200.0,
+      "wall_us": {
+        "autoload": 152.14,
+        "app_create": 346.98,
+        "kernel_bootstrap": 3137.66,
+        "total_boot": 3636.78,
+        "handle_total": 5731.68,
+        "sql_only": 1606.67,
+        "terminate": 231.92,
+        "total_php": 9793.03
+      },
+      "cpu": {
+        "boot": {
+          "user_us": 3198.0,
+          "sys_us": 439.54,
+          "cpu_us": 3637.54
+        },
+        "handle_and_term": {
+          "user_us": 4300.71,
+          "sys_us": 703.67,
+          "cpu_us": 5004.38
+        },
+        "total": {
+          "user_us": 7498.71,
+          "sys_us": 1143.21,
+          "cpu_us": 8641.92
+        }
+      },
+      "sql_count": 2.0,
+      "heap": {
+        "boot_used_kib": 681.3,
+        "boot_real_kib": 2048.0,
+        "end_used_kib": 985.45,
+        "peak_used_kib": 1041.15,
+        "delta_req_kib": 304.16,
+        "files_boot": 345.0,
+        "files_end": 529.0,
+        "classes_boot": 408.0,
+        "classes_end": 526.0,
+        "user_funcs_boot": 207.0,
+        "user_funcs_end": 207.0
+      }
+    },
+    "filtered_list": {
+      "app": "laravel12",
+      "uri": "/api/products?category_id=5&min_price=1000&sort=price_asc&page=1",
+      "status": 200.0,
+      "wall_us": {
+        "autoload": 220.22,
+        "app_create": 639.07,
+        "kernel_bootstrap": 4937.9,
+        "total_boot": 5797.19,
+        "handle_total": 11441.09,
+        "sql_only": 2776.25,
+        "terminate": 346.16,
+        "total_php": 17936.41
+      },
+      "cpu": {
+        "boot": {
+          "user_us": 5134.21,
+          "sys_us": 663.46,
+          "cpu_us": 5797.67
+        },
+        "handle_and_term": {
+          "user_us": 9104.46,
+          "sys_us": 1389.21,
+          "cpu_us": 10493.67
+        },
+        "total": {
+          "user_us": 14238.67,
+          "sys_us": 2052.67,
+          "cpu_us": 16291.33
+        }
+      },
+      "sql_count": 3.0,
+      "heap": {
+        "boot_used_kib": 681.7,
+        "boot_real_kib": 2048.0,
+        "end_used_kib": 1037.16,
+        "peak_used_kib": 1120.07,
+        "delta_req_kib": 355.46,
+        "files_boot": 345.0,
+        "files_end": 545.0,
+        "classes_boot": 408.0,
+        "classes_end": 537.0,
+        "user_funcs_boot": 207.0,
+        "user_funcs_end": 207.0
+      }
+    },
+    "orders_eager": {
+      "app": "laravel12",
+      "uri": "/api/orders?status=paid&page=1",
+      "status": 200.0,
+      "wall_us": {
+        "autoload": 218.91,
+        "app_create": 565.1,
+        "kernel_bootstrap": 4568.58,
+        "total_boot": 5352.58,
+        "handle_total": 6068.13,
+        "sql_only": 1434.17,
+        "terminate": 302.79,
+        "total_php": 12023.99
+      },
+      "cpu": {
+        "boot": {
+          "user_us": 4668.88,
+          "sys_us": 683.54,
+          "cpu_us": 5352.42
+        },
+        "handle_and_term": {
+          "user_us": 4846.71,
+          "sys_us": 878.79,
+          "cpu_us": 5725.5
+        },
+        "total": {
+          "user_us": 9515.58,
+          "sys_us": 1562.33,
+          "cpu_us": 11077.92
+        }
+      },
+      "sql_count": 1.0,
+      "heap": {
+        "boot_used_kib": 681.4,
+        "boot_real_kib": 2048.0,
+        "end_used_kib": 976.5,
+        "peak_used_kib": 1007.88,
+        "delta_req_kib": 295.2,
+        "files_boot": 345.0,
+        "files_end": 538.0,
+        "classes_boot": 408.0,
+        "classes_end": 533.0,
+        "user_funcs_boot": 207.0,
+        "user_funcs_end": 207.0
+      }
+    }
+  },
+  "laravel_preboot_ceiling": {
+    "cached_detail": {
+      "app": "laravel12_prebooted",
+      "uri": "/api/products/{id}",
+      "n": 100,
+      "ok": 100,
+      "wall_us_per_req": 4189.23,
+      "cpu_us_per_req": 2791.09,
+      "user_us_per_req": 1918.59,
+      "sys_us_per_req": 872.5,
+      "est_4worker_rps": 954.8
+    },
+    "filtered_list": {
+      "app": "laravel12_prebooted",
+      "uri": "/api/products?category_id=5&min_price=1000&sort=price_asc&page=1",
+      "n": 100,
+      "ok": 100,
+      "wall_us_per_req": 2855.39,
+      "cpu_us_per_req": 2000.34,
+      "user_us_per_req": 1702.97,
+      "sys_us_per_req": 297.37,
+      "est_4worker_rps": 1400.9
+    },
+    "orders_eager": {
+      "app": "laravel12_prebooted",
+      "uri": "/api/orders?status=paid&page=1",
+      "n": 100,
+      "ok": 100,
+      "wall_us_per_req": 2413.33,
+      "cpu_us_per_req": 1493.03,
+      "user_us_per_req": 1219.55,
+      "sys_us_per_req": 273.48,
+      "est_4worker_rps": 1657.5
+    }
+  },
+  "symfony_phases": {
+    "articles_list": {
+      "app": "symfony74",
+      "uri": "/content/articles?page=2",
+      "status": 200.0,
+      "wall_us": {
+        "autoload_dotenv": 479.93,
+        "kernel_boot": 513.65,
+        "total_boot": 993.58,
+        "handle_total": 6319.25,
+        "terminate": 11.27,
+        "total_php": 7464.76
+      },
+      "cpu": {
+        "boot": {
+          "user_us": 743.46,
+          "sys_us": 248.71,
+          "cpu_us": 992.17
+        },
+        "handle_and_term": {
+          "user_us": 5544.0,
+          "sys_us": 411.38,
+          "cpu_us": 5955.38
+        },
+        "total": {
+          "user_us": 6287.46,
+          "sys_us": 660.08,
+          "cpu_us": 6947.54
+        }
+      },
+      "heap": {
+        "boot_used_kib": 383.8,
+        "boot_real_kib": 2133.33,
+        "end_used_kib": 804.2,
+        "peak_used_kib": 833.6,
+        "delta_req_kib": 420.3,
+        "files_boot": 113.0,
+        "files_end": 516.0,
+        "classes_boot": 306.0,
+        "classes_end": 592.0,
+        "user_funcs_boot": 68.0,
+        "user_funcs_end": 68.0
+      }
+    },
+    "markdown_detail": {
+      "app": "symfony74",
+      "uri": "/content/articles/article-42",
+      "status": 200.0,
+      "wall_us": {
+        "autoload_dotenv": 330.27,
+        "kernel_boot": 369.46,
+        "total_boot": 699.74,
+        "handle_total": 6487.6,
+        "terminate": 8.85,
+        "total_php": 7290.98
+      },
+      "cpu": {
+        "boot": {
+          "user_us": 541.21,
+          "sys_us": 158.08,
+          "cpu_us": 699.29
+        },
+        "handle_and_term": {
+          "user_us": 5570.12,
+          "sys_us": 592.96,
+          "cpu_us": 6163.08
+        },
+        "total": {
+          "user_us": 6111.33,
+          "sys_us": 751.04,
+          "cpu_us": 6862.38
+        }
+      },
+      "heap": {
+        "boot_used_kib": 383.9,
+        "boot_real_kib": 2048.0,
+        "end_used_kib": 892.3,
+        "peak_used_kib": 913.5,
+        "delta_req_kib": 508.4,
+        "files_boot": 113.0,
+        "files_end": 706.0,
+        "classes_boot": 306.0,
+        "classes_end": 741.0,
+        "user_funcs_boot": 68.0,
+        "user_funcs_end": 68.0
+      }
+    },
+    "search_like": {
+      "app": "symfony74",
+      "uri": "/content/search?q=opcache&page=1",
+      "status": 200.0,
+      "wall_us": {
+        "autoload_dotenv": 391.22,
+        "kernel_boot": 415.52,
+        "total_boot": 806.74,
+        "handle_total": 4636.57,
+        "terminate": 10.28,
+        "total_php": 5561.49
+      },
+      "cpu": {
+        "boot": {
+          "user_us": 700.25,
+          "sys_us": 105.71,
+          "cpu_us": 805.96
+        },
+        "handle_and_term": {
+          "user_us": 4058.92,
+          "sys_us": 313.29,
+          "cpu_us": 4372.21
+        },
+        "total": {
+          "user_us": 4759.17,
+          "sys_us": 419.0,
+          "cpu_us": 5178.17
+        }
+      },
+      "heap": {
+        "boot_used_kib": 384.0,
+        "boot_real_kib": 2048.0,
+        "end_used_kib": 786.6,
+        "peak_used_kib": 806.4,
+        "delta_req_kib": 402.6,
+        "files_boot": 113.0,
+        "files_end": 515.0,
+        "classes_boot": 306.0,
+        "classes_end": 591.0,
+        "user_funcs_boot": 68.0,
+        "user_funcs_end": 68.0
+      }
+    },
+    "author_auth": {
+      "app": "symfony74",
+      "uri": "/content/author/profile",
+      "status": 200.0,
+      "wall_us": {
+        "autoload_dotenv": 466.73,
+        "kernel_boot": 490.98,
+        "total_boot": 957.71,
+        "handle_total": 6043.46,
+        "terminate": 11.11,
+        "total_php": 7134.74
+      },
+      "cpu": {
+        "boot": {
+          "user_us": 657.38,
+          "sys_us": 301.0,
+          "cpu_us": 958.38
+        },
+        "handle_and_term": {
+          "user_us": 5194.42,
+          "sys_us": 418.08,
+          "cpu_us": 5612.5
+        },
+        "total": {
+          "user_us": 5851.79,
+          "sys_us": 719.08,
+          "cpu_us": 6570.88
+        }
+      },
+      "heap": {
+        "boot_used_kib": 383.8,
+        "boot_real_kib": 2048.0,
+        "end_used_kib": 779.8,
+        "peak_used_kib": 802.7,
+        "delta_req_kib": 396.0,
+        "files_boot": 113.0,
+        "files_end": 563.0,
+        "classes_boot": 306.0,
+        "classes_end": 630.0,
+        "user_funcs_boot": 68.0,
+        "user_funcs_end": 68.0
+      }
+    }
+  },
+  "symfony_preboot_ceiling": {
+    "articles_list": {
+      "app": "symfony74_prebooted",
+      "uri": "/content/articles?page=2",
+      "n": 100,
+      "ok": 100,
+      "wall_us_per_req": 1576.21,
+      "cpu_us_per_req": 1405.07,
+      "user_us_per_req": 1199.19,
+      "sys_us_per_req": 205.88,
+      "est_4worker_rps": 2537.7
+    },
+    "markdown_detail": {
+      "app": "symfony74_prebooted",
+      "uri": "/content/articles/article-{id}",
+      "n": 100,
+      "ok": 100,
+      "wall_us_per_req": 1961.53,
+      "cpu_us_per_req": 1456.45,
+      "user_us_per_req": 1374.51,
+      "sys_us_per_req": 81.94,
+      "est_4worker_rps": 2039.2
+    },
+    "author_auth": {
+      "app": "symfony74_prebooted",
+      "uri": "/content/author/profile",
+      "n": 100,
+      "ok": 100,
+      "wall_us_per_req": 1153.31,
+      "cpu_us_per_req": 1009.41,
+      "user_us_per_req": 949.73,
+      "sys_us_per_req": 59.68,
+      "est_4worker_rps": 3468.3
+    }
+  },
+  "connect_cost": {
+    "pdo_fresh_connect_plus_sel1_us": 572.4,
+    "pdo_persistent_plus_sel1_us": 108.1,
+    "pdo_connect_overhead_us": 464.2,
+    "redis_fresh_connect_plus_get_us": 143.4,
+    "redis_pconnect_plus_get_us": 109.7,
+    "redis_connect_overhead_us": 33.7
+  }
+}

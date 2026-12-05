@@ -1,0 +1,27 @@
+{
+  "phpt": {
+    "total_tests": 43,
+    "returncode": 0,
+    "summary": {
+      "Tests skipped": "Tests skipped   :     0 (  0.0%) --------",
+      "Tests warned": "Tests warned    :     0 (  0.0%) (  0.0%)",
+      "Tests failed": "Tests failed    :     0 (  0.0%) (  0.0%)",
+      "Tests passed": "Tests passed    :    43 (100.0%) (100.0%)"
+    }
+  },
+  "sanitizer": {
+    "available": true,
+    "cli": {
+      "orders-summary": "PASS",
+      "symfony": "PASS",
+      "symfony-report": "PASS"
+    },
+    "fpm": "PASS (21 multi-app FPM requests, 0 ASan/UBSan/ZEND_DEBUG errors)"
+  },
+  "multiworker": {
+    "requests": 120,
+    "passed": 120,
+    "errors": 0,
+    "observed_pids_tail": 3
+  }
+}

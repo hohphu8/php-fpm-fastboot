@@ -1,0 +1,108 @@
+{
+  "checkpoint": "CK30",
+  "php_version": "8.4.28",
+  "ecosystems": {
+    "slim4": {
+      "name": "Slim 4.16.1 (PHP-DI)",
+      "uri": "/users",
+      "stock_status": [
+        200
+      ],
+      "stock_median_ms": 1.059,
+      "autobind_median_ms": 0.707,
+      "autobind_speedup": 1.5,
+      "autobind_parity": true,
+      "autobind_stat": "hits=5236 misses=333 learns=158 inv=0 triv=2244 direct_link=2992 impure=0 sigs=3 entries=158",
+      "snapshot_median_ms": 0.652,
+      "snapshot_speedup": 1.62,
+      "snapshot_active": true,
+      "snapshot_parity": true,
+      "snapshot_verdict": "FULL_SNAPSHOT_PASS",
+      "snapshot_stat": "active=1 captures=1 restores=5 snap_chunks=1 snap_pages=130 snap_kib=520 map_ptr_slots=1104 obj_top=62 avg_restore_us=18.1 avg_teardown_us=305.1 post_objs_freed=10 post_res_closed=30",
+      "snapshot_declines": [],
+      "asan_clean": true
+    },
+    "cakephp5": {
+      "name": "CakePHP 5.4.5",
+      "uri": "/",
+      "stock_status": [
+        404
+      ],
+      "stock_median_ms": 1.975,
+      "autobind_median_ms": 1.413,
+      "autobind_speedup": 1.4,
+      "autobind_parity": true,
+      "autobind_stat": "hits=5984 misses=491 learns=176 inv=0 triv=2618 direct_link=3366 impure=0 sigs=6 entries=176",
+      "snapshot_median_ms": 1.297,
+      "snapshot_speedup": 1.52,
+      "snapshot_active": true,
+      "snapshot_parity": true,
+      "snapshot_verdict": "FULL_SNAPSHOT_PASS",
+      "snapshot_stat": "active=1 captures=1 restores=5 snap_chunks=1 snap_pages=129 snap_kib=516 map_ptr_slots=1904 obj_top=28 avg_restore_us=26.3 avg_teardown_us=254.3 post_objs_freed=60 post_res_closed=31",
+      "snapshot_declines": [],
+      "asan_clean": true
+    },
+    "yii2": {
+      "name": "Yii 2.0.55",
+      "uri": "/",
+      "stock_status": [
+        200
+      ],
+      "stock_median_ms": 1.013,
+      "autobind_median_ms": 1.127,
+      "autobind_speedup": 0.9,
+      "autobind_parity": true,
+      "autobind_stat": "hits=0 misses=3010 learns=0 inv=0 triv=0 direct_link=0 impure=0 sigs=0 entries=0",
+      "snapshot_median_ms": 1.089,
+      "snapshot_speedup": 0.93,
+      "snapshot_active": true,
+      "snapshot_parity": true,
+      "snapshot_verdict": "FULL_SNAPSHOT_PASS",
+      "snapshot_stat": "active=1 captures=1 restores=5 snap_chunks=1 snap_pages=134 snap_kib=536 map_ptr_slots=1152 obj_top=5 avg_restore_us=17.3 avg_teardown_us=351.5 post_objs_freed=165 post_res_closed=1",
+      "snapshot_declines": [],
+      "asan_clean": true
+    },
+    "ci4": {
+      "name": "CodeIgniter 4.7.6",
+      "uri": "/",
+      "stock_status": [
+        200
+      ],
+      "stock_median_ms": 1.594,
+      "autobind_median_ms": 1.674,
+      "autobind_speedup": 0.95,
+      "autobind_parity": true,
+      "autobind_stat": "hits=0 misses=3605 learns=29 inv=0 triv=0 direct_link=0 impure=1 sigs=2 entries=29",
+      "snapshot_median_ms": 1.307,
+      "snapshot_speedup": 1.22,
+      "snapshot_active": true,
+      "snapshot_parity": true,
+      "snapshot_verdict": "FULL_SNAPSHOT_PASS",
+      "snapshot_stat": "active=1 captures=1 restores=5 snap_chunks=1 snap_pages=149 snap_kib=596 map_ptr_slots=1037 obj_top=18 avg_restore_us=17.9 avg_teardown_us=327.1 post_objs_freed=20 post_res_closed=11",
+      "snapshot_declines": [],
+      "asan_clean": true
+    },
+    "drupal11": {
+      "name": "Drupal 11.4.14 (SQLite)",
+      "uri": "/",
+      "stock_status": [
+        200
+      ],
+      "stock_median_ms": 1.823,
+      "autobind_median_ms": 1.721,
+      "autobind_speedup": 1.06,
+      "autobind_parity": true,
+      "autobind_stat": "hits=3434 misses=381 learns=136 inv=0 triv=1530 direct_link=1904 impure=0 sigs=4 entries=102",
+      "snapshot_median_ms": 1.661,
+      "snapshot_speedup": 1.1,
+      "snapshot_active": false,
+      "snapshot_parity": true,
+      "snapshot_verdict": "SAFE_FALLBACK_DECLINED",
+      "snapshot_stat": "",
+      "snapshot_declines": [
+        "[-SNAP] Declining snapshot: live resource handle=1 type=9"
+      ],
+      "asan_clean": true
+    }
+  }
+}

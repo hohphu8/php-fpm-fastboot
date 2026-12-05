@@ -1,0 +1,3649 @@
+--- a/Zend/zend_alloc.h	2026-12-04 03:31:10.081893838 +0700
++++ b/Zend/zend_alloc.h	2026-12-04 23:23:49.196789822 +0700
+@@ -468,6 +468,27 @@
+ size_t zend_mm_globals_size(void);
+ #endif
+ 
++
++#define ZEND_MM_SNAP_MAX_CHUNKS 16
++
++typedef struct _zend_mm_chunk_snap {
++	void     *addr;
++	uint32_t  saved_pages;
++	uint16_t  page_indices[512];
++	unsigned char *page_data;
++} zend_mm_chunk_snap;
++
++typedef struct _zend_mm_snapshot {
++	int chunks_count;
++	uint32_t total_saved_pages;
++	zend_mm_chunk_snap chunks[ZEND_MM_SNAP_MAX_CHUNKS];
++} zend_mm_snapshot;
++
++ZEND_API bool zend_mm_snapshot_capture(zend_mm_heap *heap, zend_mm_snapshot *snap);
++ZEND_API bool zend_mm_snapshot_restore(zend_mm_heap *heap, const zend_mm_snapshot *snap);
++ZEND_API void zend_mm_snapshot_cleanup_extra(zend_mm_heap *heap, const zend_mm_snapshot *snap);
++ZEND_API void zend_mm_snapshot_free(zend_mm_snapshot *snap);
++
+ END_EXTERN_C()
+ 
+ #endif
+--- a/Zend/zend_alloc.c	2026-12-04 03:31:10.081893838 +0700
++++ b/Zend/zend_alloc.c	2026-12-05 07:49:52.045820464 +0700
+@@ -1278,6 +1278,24 @@
+ 	return zend_mm_alloc_large_ex(heap, size ZEND_FILE_LINE_RELAY_CC ZEND_FILE_LINE_ORIG_RELAY_CC);
+ }
+ 
++
++/* Pinned multi-chunk protection so Zend MM never unmaps snapshot chunks mid-request */
++static void *g_zend_mm_snapshot_pinned_chunks[ZEND_MM_SNAP_MAX_CHUNKS];
++static int g_zend_mm_snapshot_pinned_chunks_count = 0;
++
++static zend_always_inline bool zend_mm_is_pinned_snap_chunk(const zend_mm_chunk *chunk)
++{
++	if (EXPECTED(g_zend_mm_snapshot_pinned_chunks_count == 0)) {
++		return false;
++	}
++	for (int i = 0; i < g_zend_mm_snapshot_pinned_chunks_count; i++) {
++		if (g_zend_mm_snapshot_pinned_chunks[i] == (const void *)chunk) {
++			return true;
++		}
++	}
++	return false;
++}
++
+ static zend_always_inline void zend_mm_delete_chunk(zend_mm_heap *heap, zend_mm_chunk *chunk)
+ {
+ 	ZEND_MM_CHECK(chunk->next->prev == chunk, "zend_mm_heap corrupted");
+@@ -1325,7 +1343,7 @@
+ 		/* this setting may be not accurate */
+ 		chunk->free_tail = page_num;
+ 	}
+-	if (free_chunk && chunk != heap->main_chunk && chunk->free_pages == ZEND_MM_PAGES - ZEND_MM_FIRST_PAGE) {
++	if (free_chunk && chunk != heap->main_chunk && chunk->free_pages == ZEND_MM_PAGES - ZEND_MM_FIRST_PAGE && !zend_mm_is_pinned_snap_chunk(chunk)) {
+ 		zend_mm_delete_chunk(heap, chunk);
+ 	}
+ }
+@@ -2323,7 +2341,7 @@
+ 				i++;
+ 			}
+ 		}
+-		if (chunk->free_pages == ZEND_MM_PAGES - ZEND_MM_FIRST_PAGE && chunk != heap->main_chunk) {
++		if (chunk->free_pages == ZEND_MM_PAGES - ZEND_MM_FIRST_PAGE && chunk != heap->main_chunk && !zend_mm_is_pinned_snap_chunk(chunk)) {
+ 			zend_mm_chunk *next_chunk = chunk->next;
+ 
+ 			zend_mm_delete_chunk(heap, chunk);
+@@ -3747,3 +3765,169 @@
+ 	return sizeof(zend_alloc_globals);
+ }
+ #endif
++
++
++static zend_always_inline bool zend_mm_is_snap_chunk(const zend_mm_snapshot *snap, const void *addr)
++{
++	for (int i = 0; i < snap->chunks_count; i++) {
++		if (snap->chunks[i].addr == addr) {
++			return true;
++		}
++	}
++	return false;
++}
++
++ZEND_API bool zend_mm_snapshot_capture(zend_mm_heap *heap, zend_mm_snapshot *snap)
++{
++	memset(snap, 0, sizeof(*snap));
++#if ZEND_MM_CUSTOM
++	if (heap->use_custom_heap) return false;
++#endif
++	if (heap->huge_list != NULL) return false;
++	if (heap->chunks_count < 1 || heap->chunks_count > ZEND_MM_SNAP_MAX_CHUNKS) return false;
++
++	/* Flush all cached_chunks BEFORE capturing page 0 so restored heap_slot.cached_chunks is NULL */
++	while (heap->cached_chunks) {
++		zend_mm_chunk *cc = heap->cached_chunks;
++		heap->cached_chunks = cc->next;
++		zend_mm_chunk_free(heap, cc, ZEND_MM_CHUNK_SIZE);
++		heap->cached_chunks_count--;
++	}
++	heap->cached_chunks = NULL;
++	heap->cached_chunks_count = 0;
++
++	/* Walk circular chunk list starting from main_chunk and capture every chunk's allocated pages */
++	int ci = 0;
++	uint32_t total_pages = 0;
++	zend_mm_chunk *c = heap->main_chunk;
++	do {
++		if (ci >= ZEND_MM_SNAP_MAX_CHUNKS) {
++			zend_mm_snapshot_free(snap);
++			return false;
++		}
++		zend_mm_chunk_snap *cs = &snap->chunks[ci];
++		cs->addr = (void *)c;
++
++		uint32_t count = 0;
++		cs->page_indices[count++] = 0; /* Page 0 holds chunk header, (heap_slot on main), free_map, map[] */
++		for (uint32_t p = ZEND_MM_FIRST_PAGE; p < ZEND_MM_PAGES; p++) {
++			if (zend_mm_bitset_is_set(c->free_map, p)) {
++				cs->page_indices[count++] = (uint16_t)p;
++			}
++		}
++		cs->saved_pages = count;
++		cs->page_data = (unsigned char *)malloc((size_t)count * ZEND_MM_PAGE_SIZE);
++		if (!cs->page_data) {
++			snap->chunks_count = ci + 1;
++			zend_mm_snapshot_free(snap);
++			return false;
++		}
++		for (uint32_t i = 0; i < count; i++) {
++			memcpy(
++				cs->page_data + (size_t)i * ZEND_MM_PAGE_SIZE,
++				((unsigned char *)c) + (size_t)cs->page_indices[i] * ZEND_MM_PAGE_SIZE,
++				ZEND_MM_PAGE_SIZE
++			);
++		}
++		total_pages += count;
++		ci++;
++		c = c->next;
++	} while (c != heap->main_chunk);
++
++	if (ci != heap->chunks_count) {
++		snap->chunks_count = ci;
++		zend_mm_snapshot_free(snap);
++		return false;
++	}
++
++	snap->chunks_count = ci;
++	snap->total_saved_pages = total_pages;
++
++	/* Pin extra chunks (>1) so zend_mm_free_pages_ex / zend_mm_gc never unmap them during a request */
++	if (ci > 1) {
++		for (int i = 0; i < ci; i++) {
++			g_zend_mm_snapshot_pinned_chunks[i] = snap->chunks[i].addr;
++		}
++		g_zend_mm_snapshot_pinned_chunks_count = ci;
++	} else {
++		g_zend_mm_snapshot_pinned_chunks_count = 0;
++	}
++	return true;
++}
++
++ZEND_API void zend_mm_snapshot_cleanup_extra(zend_mm_heap *heap, const zend_mm_snapshot *snap)
++{
++	if (!heap || !snap || snap->chunks_count < 1) return;
++#if ZEND_MM_CUSTOM
++	if (heap->use_custom_heap) return;
++#endif
++	/* Free any huge allocations created during the request */
++	zend_mm_huge_list *list = heap->huge_list;
++	heap->huge_list = NULL;
++	while (list) {
++		void *hptr = list->ptr;
++		size_t hsize = list->size;
++		list = list->next;
++		zend_mm_chunk_free(heap, hptr, hsize);
++	}
++
++	/* Free any extra chunks allocated during the request (NOT belonging to the snapshot) */
++	zend_mm_chunk *main_c = heap->main_chunk;
++	zend_mm_chunk *p = main_c->next;
++	while (p != main_c) {
++		zend_mm_chunk *q = p->next;
++		if (!zend_mm_is_snap_chunk(snap, (const void *)p)) {
++			zend_mm_chunk_free(heap, p, ZEND_MM_CHUNK_SIZE);
++		}
++		p = q;
++	}
++
++	/* Free any cached chunks not belonging to the snapshot */
++	while (heap->cached_chunks) {
++		zend_mm_chunk *cc = heap->cached_chunks;
++		heap->cached_chunks = cc->next;
++		if (!zend_mm_is_snap_chunk(snap, (const void *)cc)) {
++			zend_mm_chunk_free(heap, cc, ZEND_MM_CHUNK_SIZE);
++		}
++		heap->cached_chunks_count--;
++	}
++	heap->cached_chunks = NULL;
++	heap->cached_chunks_count = 0;
++}
++
++ZEND_API bool zend_mm_snapshot_restore(zend_mm_heap *heap, const zend_mm_snapshot *snap)
++{
++	if (!heap || !snap || snap->chunks_count < 1) return false;
++	if ((void *)heap->main_chunk != snap->chunks[0].addr) return false;
++
++	zend_mm_snapshot_cleanup_extra(heap, snap);
++
++	/* Restore every snapshot chunk in-place (Page 0 restores chunk->next/prev/free_map/map[]/heap_slot) */
++	for (int ci = 0; ci < snap->chunks_count; ci++) {
++		const zend_mm_chunk_snap *cs = &snap->chunks[ci];
++		unsigned char *dst_base = (unsigned char *)cs->addr;
++		const unsigned char *src = cs->page_data;
++		for (uint32_t i = 0; i < cs->saved_pages; i++) {
++			unsigned char *dst = dst_base + (size_t)cs->page_indices[i] * ZEND_MM_PAGE_SIZE;
++#ifdef __SANITIZE_ADDRESS__
++			ASAN_UNPOISON_MEMORY_REGION(dst, ZEND_MM_PAGE_SIZE);
++#endif
++			memcpy(dst, src + (size_t)i * ZEND_MM_PAGE_SIZE, ZEND_MM_PAGE_SIZE);
++		}
++	}
++	return true;
++}
++
++ZEND_API void zend_mm_snapshot_free(zend_mm_snapshot *snap)
++{
++	g_zend_mm_snapshot_pinned_chunks_count = 0;
++	if (!snap) return;
++	for (int i = 0; i < snap->chunks_count; i++) {
++		if (snap->chunks[i].page_data) {
++			free(snap->chunks[i].page_data);
++			snap->chunks[i].page_data = NULL;
++		}
++	}
++	memset(snap, 0, sizeof(*snap));
++}
++
+--- a/Zend/zend_types.h	2026-12-04 03:31:10.095893965 +0700
++++ b/Zend/zend_types.h	2026-12-05 07:00:48.583550494 +0700
+@@ -859,6 +859,7 @@
+ 
+ #define IS_OBJ_LAZY_UNINITIALIZED   (1U<<31) /* Virtual proxy or uninitialized Ghost */
+ #define IS_OBJ_LAZY_PROXY           (1U<<30) /* Virtual proxy (may be initialized) */
++#define IS_OBJ_SNAPSHOT             (1U<<27) /* Captured in pre-booted request snapshot */
+ 
+ #define OBJ_EXTRA_FLAGS(obj)		((obj)->extra_flags)
+ 
+--- a/Zend/zend_lazy_objects.c	2026-12-04 03:31:10.091893929 +0700
++++ b/Zend/zend_lazy_objects.c	2026-12-05 07:00:48.583550494 +0700
+@@ -763,7 +763,7 @@
+ 	*new_info = *info;
+ 	new_info->u.instance = zend_objects_clone_obj(info->u.instance);
+ 
+-	OBJ_EXTRA_FLAGS(new_proxy) = OBJ_EXTRA_FLAGS(old_obj);
++	OBJ_EXTRA_FLAGS(new_proxy) = OBJ_EXTRA_FLAGS(old_obj) & ~IS_OBJ_SNAPSHOT;
+ 	zend_lazy_object_set_info(new_proxy, new_info);
+ 
+ 	return new_proxy;
+--- a/Zend/zend_virtual_cwd.h	2026-12-04 03:31:10.095893965 +0700
++++ b/Zend/zend_virtual_cwd.h	2026-12-05 07:24:28.754282530 +0700
+@@ -177,6 +177,7 @@
+ CWD_API void virtual_cwd_deactivate(void);
+ CWD_API char *virtual_getcwd_ex(size_t *length);
+ CWD_API char *virtual_getcwd(char *buf, size_t size);
++extern CWD_API uint64_t zend_cwd_epoch;
+ CWD_API zend_result virtual_chdir(const char *path);
+ CWD_API int virtual_chdir_file(const char *path, int (*p_chdir)(const char *path));
+ CWD_API int virtual_filepath(const char *path, char **filepath);
+--- a/Zend/zend_virtual_cwd.c	2026-12-04 03:31:10.095893965 +0700
++++ b/Zend/zend_virtual_cwd.c	2026-12-05 07:25:36.072938805 +0700
+@@ -288,6 +288,8 @@
+ /* }}} */
+ 
+ /* Same semantics as UNIX getcwd() */
++CWD_API uint64_t zend_cwd_epoch = 1;
++
+ CWD_API char *virtual_getcwd(char *buf, size_t size) /* {{{ */
+ {
+ 	size_t length;
+--- a/ext/standard/dir.c	2026-12-04 03:31:10.751899908 +0700
++++ b/ext/standard/dir.c	2026-12-05 07:25:36.073938815 +0700
+@@ -225,6 +225,7 @@
+ 		php_error_docref(NULL, E_WARNING, "%s (errno %d)", strerror(errno), errno);
+ 		RETURN_FALSE;
+ 	}
++	zend_cwd_epoch++;
+ 
+ 	RETURN_TRUE;
+ }
+@@ -251,6 +252,7 @@
+ 		php_error_docref(NULL, E_WARNING, "%s (errno %d)", strerror(errno), errno);
+ 		RETURN_FALSE;
+ 	}
++	zend_cwd_epoch++;
+ 
+ 	if (BG(CurrentStatFile) && !IS_ABSOLUTE_PATH(ZSTR_VAL(BG(CurrentStatFile)), ZSTR_LEN(BG(CurrentStatFile)))) {
+ 		zend_string_release(BG(CurrentStatFile));
+--- a/ext/opcache/ZendAccelerator.h	2026-12-04 03:31:10.501897643 +0700
++++ b/ext/opcache/ZendAccelerator.h	2026-12-04 23:23:49.212789967 +0700
+@@ -155,6 +155,8 @@
+ 	bool      record_warnings;
+ 	bool      protect_memory;
+ 	bool      file_override_enabled;
++	bool      autobind;
++	char     *snapshot_boot;
+ 	bool      enable_cli;
+ 	bool      validate_permission;
+ #ifndef ZEND_WIN32
+--- a/ext/opcache/zend_accelerator_module.c	2026-12-04 03:31:10.545898042 +0700
++++ b/ext/opcache/zend_accelerator_module.c	2026-12-04 23:23:49.216790003 +0700
+@@ -315,6 +315,8 @@
+ 	STD_PHP_INI_ENTRY("opcache.optimization_level"    , DEFAULT_OPTIMIZATION_LEVEL , PHP_INI_SYSTEM, OnUpdateLong, accel_directives.optimization_level,   zend_accel_globals, accel_globals)
+ 	STD_PHP_INI_ENTRY("opcache.opt_debug_level"       , "0"      , PHP_INI_SYSTEM, OnUpdateLong,             accel_directives.opt_debug_level,            zend_accel_globals, accel_globals)
+ 	STD_PHP_INI_BOOLEAN("opcache.enable_file_override"	, "0"   , PHP_INI_SYSTEM, OnUpdateBool,              accel_directives.file_override_enabled,     zend_accel_globals, accel_globals)
++	STD_PHP_INI_BOOLEAN("opcache.autobind"              , "0"   , PHP_INI_SYSTEM, OnUpdateBool,              accel_directives.autobind,                  zend_accel_globals, accel_globals)
++	STD_PHP_INI_ENTRY("opcache.snapshot_boot"           , ""    , PHP_INI_SYSTEM, OnUpdateString,            accel_directives.snapshot_boot,             zend_accel_globals, accel_globals)
+ 	STD_PHP_INI_BOOLEAN("opcache.enable_cli"             , "0"   , PHP_INI_SYSTEM, OnUpdateBool,              accel_directives.enable_cli,                zend_accel_globals, accel_globals)
+ 	STD_PHP_INI_ENTRY("opcache.error_log"                , ""    , PHP_INI_SYSTEM, OnUpdateString,	         accel_directives.error_log,                 zend_accel_globals, accel_globals)
+ 	STD_PHP_INI_ENTRY("opcache.restrict_api"             , ""    , PHP_INI_SYSTEM, OnUpdateString,	         accel_directives.restrict_api,              zend_accel_globals, accel_globals)
+@@ -828,6 +830,8 @@
+ 	add_assoc_bool(&directives,   "opcache.save_comments",          ZCG(accel_directives).save_comments);
+ 	add_assoc_bool(&directives,   "opcache.record_warnings",        ZCG(accel_directives).record_warnings);
+ 	add_assoc_bool(&directives,   "opcache.enable_file_override",   ZCG(accel_directives).file_override_enabled);
++	add_assoc_bool(&directives,   "opcache.autobind",               ZCG(accel_directives).autobind);
++	add_assoc_string(&directives, "opcache.snapshot_boot",          ZCG(accel_directives).snapshot_boot ? ZCG(accel_directives).snapshot_boot : "");
+ 	add_assoc_long(&directives, 	 "opcache.optimization_level",     ZCG(accel_directives).optimization_level);
+ 
+ #ifndef ZEND_WIN32
+--- a/ext/opcache/ZendAccelerator.c	2026-12-04 03:31:10.501897643 +0700
++++ b/ext/opcache/ZendAccelerator.c	2026-12-05 10:24:13.052663783 +0700
+@@ -1188,6 +1188,34 @@
+ 	return ret;
+ }
+ 
++#ifndef ZTS
++#define ACCEL_AUTOBIND_MAX_DEPTH 32
++typedef struct _accel_autobind_frame {
++	zend_persistent_script *ps;
++	uint32_t count;
++	uint32_t nested_calls;
++	bool has_pre_sig;
++	uint64_t pre_sig;
++	uint32_t pre_funcs;
++	uint32_t pre_consts;
++	uint32_t pre_sym;
++} accel_autobind_frame;
++static accel_autobind_frame accel_autobind_frames[ACCEL_AUTOBIND_MAX_DEPTH];
++static int accel_autobind_depth = 0;
++#endif
++
++static zend_always_inline zend_op_array *accel_autobind_record_load(zend_persistent_script *ps, bool from_shm)
++{
++#ifndef ZTS
++	if (accel_autobind_depth > 0 && accel_autobind_depth <= ACCEL_AUTOBIND_MAX_DEPTH && from_shm && ps) {
++		accel_autobind_frame *fr = &accel_autobind_frames[accel_autobind_depth - 1];
++		fr->count++;
++		fr->ps = ps;
++	}
++#endif
++	return zend_accel_load_script(ps, from_shm);
++}
++
+ zend_result validate_timestamp_and_record(zend_persistent_script *persistent_script, zend_file_handle *file_handle)
+ {
+ 	if (persistent_script->timestamp == 0) {
+@@ -1979,7 +2007,7 @@
+ 			zend_accel_set_auto_globals(persistent_script->ping_auto_globals_mask & ~ZCG(auto_globals_mask));
+ 		}
+ 
+-		return zend_accel_load_script(persistent_script, 1);
++		return accel_autobind_record_load(persistent_script, 1);
+ 	}
+ 
+ 	persistent_script = opcache_compile_file(file_handle, type, &op_array);
+@@ -1987,7 +2015,7 @@
+ 	if (persistent_script) {
+ 		from_memory = false;
+ 		persistent_script = cache_script_in_file_cache(persistent_script, &from_memory);
+-		return zend_accel_load_script(persistent_script, from_memory);
++		return accel_autobind_record_load(persistent_script, from_memory);
+ 	}
+ 
+ 	return op_array;
+@@ -2272,8 +2300,1707 @@
+ 		zend_accel_set_auto_globals(persistent_script->ping_auto_globals_mask & ~ZCG(auto_globals_mask));
+ 	}
+ 
+-	return zend_accel_load_script(persistent_script, from_shared_memory);
++	return accel_autobind_record_load(persistent_script, from_shared_memory);
++}
++
++#include "ext/spl/php_spl.h"
++#include "Zend/zend_observer.h"
++#include "Zend/zend_closures.h"
++#include "Zend/zend_frameless_function.h"
++#include "Zend/zend_virtual_cwd.h"
++#include "Zend/zend_lazy_objects.h"
++
++#ifndef ZTS
++/* Auto-Bind and snapshot OPcache hooks require NTS single-threaded workers. */
++#define ACCEL_AUTOBIND_MAX_SIGS 64
++#define ACCEL_AUTOBIND_MAX_ENTRIES_PER_SIG 8192
++#define ACCEL_AUTOBIND_MAX_GUARD_PROPS 32
++#define ACCEL_AUTOBIND_MAX_STATIC_PROPS 8
++#define ACCEL_AUTOBIND_MAX_UNDEF_FNS 32
++#define ACCEL_AUTOBIND_MAX_CHECKED_CONSTS 8
++#define ACCEL_AUTOBIND_MAX_ARRAY_DEPTH 16
++#define ACCEL_AUTOBIND_MAX_VERIFY_DEPTH 4
++#define ACCEL_AUTOBIND_REQ_SLOTS 4
++
++typedef struct _accel_autobind_entry {
++	zend_persistent_script *ps;
++	uint64_t sig;
++	uint64_t shm_epoch;
++	time_t restart_time;
++	zend_class_entry *single_triv_ce;
++	zend_string *single_triv_key;
++	const zend_op *single_decl_op;
++	bool trivially_linked;
++} accel_autobind_entry;
++
++typedef struct _accel_autobind_purity_info {
++	const zend_op *opcodes;
++	const zend_class_entry *ce;
++	bool pure;
++	bool uses_cwd;
++	bool uses_include_path;
++	bool has_user_fn_calls;
++	uint8_t n_static_props;
++	uint8_t n_undef_fns;
++	uint8_t n_checked_consts;
++	bool static_prop_use_called[ACCEL_AUTOBIND_MAX_STATIC_PROPS];
++	zend_string *static_props[ACCEL_AUTOBIND_MAX_STATIC_PROPS];
++	zend_string *undef_fns[ACCEL_AUTOBIND_MAX_UNDEF_FNS];
++	zend_string *checked_consts[ACCEL_AUTOBIND_MAX_CHECKED_CONSTS];
++} accel_autobind_purity_info;
++
++typedef struct _accel_autobind_prop_guard {
++	uint8_t type;
++	union {
++		HashTable *arr;
++		zend_string *str;
++		zend_long lval;
++		double dval;
++		struct {
++			zend_object *obj;
++			uint32_t handle;
++			const zend_op *opcodes;
++		} closure;
++	} u;
++} accel_autobind_prop_guard;
++
++typedef struct _accel_autobind_req_slot {
++	zend_object *obj;
++	uint32_t obj_handle;
++	zend_class_entry *obj_ce;
++	const zend_function *fn;
++	const accel_autobind_purity_info *pinfo;
++	uint64_t prefix;
++	uint64_t sig;
++	HashTable *sub;
++	uint32_t nguards;
++	uint8_t n_sguards;
++	uint8_t checked_const_mask;
++	uint32_t func_table_used;
++	uint32_t const_table_used;
++	uint32_t mod_ini_cnt;
++	uint64_t cwd_epoch;
++	const char *inc_path_ptr;
++	uint64_t inc_path_hash;
++	size_t cwd_len;
++	char cwd_buf[MAXPATHLEN];
++	accel_autobind_prop_guard guards[ACCEL_AUTOBIND_MAX_GUARD_PROPS];
++	const zend_class_entry *sguard_ces[ACCEL_AUTOBIND_MAX_STATIC_PROPS];
++	uint32_t sguard_offsets[ACCEL_AUTOBIND_MAX_STATIC_PROPS];
++	accel_autobind_prop_guard sguards[ACCEL_AUTOBIND_MAX_STATIC_PROPS];
++} accel_autobind_req_slot;
++
++static int accel_autobind_enabled = -1;
++static HashTable accel_autobind_sig_caches;
++static HashTable accel_autobind_purity_cache; /* (uintptr_t)opcodes -> accel_autobind_purity_info* */
++static HashTable accel_autobind_imm_arr_hashes; /* (uintptr_t)immutable_ht -> exact recursive hash | 1 */
++static bool accel_autobind_cache_inited = false;
++static uint64_t accel_autobind_cache_epoch = 0;
++static time_t accel_autobind_cache_restart_time = 0;
++
++static accel_autobind_req_slot accel_autobind_req_slots[ACCEL_AUTOBIND_REQ_SLOTS];
++static uint32_t accel_autobind_req_slot_count = 0;
++static uint32_t accel_autobind_req_slot_next = 0;
++
++static uint64_t accel_autobind_stat_hits = 0;
++static uint64_t accel_autobind_stat_misses = 0;
++static uint64_t accel_autobind_stat_learns = 0;
++static uint64_t accel_autobind_stat_invalidations = 0;
++static uint64_t accel_autobind_stat_trivial = 0;
++static uint64_t accel_autobind_stat_direct_link = 0;
++static uint64_t accel_autobind_stat_impure = 0;
++
++static void accel_autobind_release_guard(accel_autobind_prop_guard *g)
++{
++	if (g->type == IS_ARRAY && g->u.arr) {
++		zend_array_release(g->u.arr);
++		g->u.arr = NULL;
++	} else if (g->type == IS_STRING && g->u.str) {
++		zend_string_release(g->u.str);
++		g->u.str = NULL;
++	}
++	g->type = IS_UNDEF;
++}
++
++static void accel_autobind_release_slot(accel_autobind_req_slot *sl, bool release_refs)
++{
++	if (release_refs) {
++		for (uint32_t i = 0; i < sl->nguards; i++) {
++			accel_autobind_release_guard(&sl->guards[i]);
++		}
++		for (uint8_t i = 0; i < sl->n_sguards; i++) {
++			accel_autobind_release_guard(&sl->sguards[i]);
++		}
++	}
++	sl->obj = NULL;
++	sl->obj_handle = 0;
++	sl->obj_ce = NULL;
++	sl->fn = NULL;
++	sl->pinfo = NULL;
++	sl->sub = NULL;
++	sl->nguards = 0;
++	sl->n_sguards = 0;
++	sl->checked_const_mask = 0;
++	sl->func_table_used = 0;
++	sl->const_table_used = 0;
++	sl->mod_ini_cnt = 0;
++	sl->cwd_epoch = 0;
++	sl->inc_path_ptr = NULL;
++	sl->inc_path_hash = 0;
++	sl->cwd_len = 0;
++}
++
++static void accel_autobind_reset_req_cache(bool release_refs)
++{
++	for (uint32_t s = 0; s < ACCEL_AUTOBIND_REQ_SLOTS; s++) {
++		accel_autobind_release_slot(&accel_autobind_req_slots[s], release_refs);
++	}
++	accel_autobind_req_slot_count = 0;
++	accel_autobind_req_slot_next = 0;
++}
++
++static void accel_autobind_entry_dtor(zval *zv)
++{
++	accel_autobind_entry *ent = Z_PTR_P(zv);
++	if (ent) {
++		pefree(ent, 1);
++	}
++}
++
++static void accel_autobind_subtable_dtor(zval *zv)
++{
++	HashTable *ht = Z_PTR_P(zv);
++	if (ht) {
++		zend_hash_destroy(ht);
++		pefree(ht, 1);
++	}
++}
++
++static void accel_autobind_purity_info_free(accel_autobind_purity_info *info)
++{
++	if (!info) return;
++	for (uint8_t i = 0; i < info->n_static_props; i++) {
++		if (info->static_props[i]) zend_string_release_ex(info->static_props[i], 1);
++	}
++	for (uint8_t i = 0; i < info->n_undef_fns; i++) {
++		if (info->undef_fns[i]) zend_string_release_ex(info->undef_fns[i], 1);
++	}
++	for (uint8_t i = 0; i < info->n_checked_consts; i++) {
++		if (info->checked_consts[i]) zend_string_release_ex(info->checked_consts[i], 1);
++	}
++	pefree(info, 1);
++}
++
++static void accel_autobind_purity_dtor(zval *zv)
++{
++	accel_autobind_purity_info_free(Z_PTR_P(zv));
++}
++
++static zend_always_inline uint64_t accel_autobind_shm_epoch(void)
++{
++	return (uint64_t)ZCSG(oom_restarts)
++		+ (uint64_t)ZCSG(hash_restarts)
++		+ (uint64_t)ZCSG(manual_restarts);
++}
++
++static void accel_autobind_check_epoch(bool release_refs)
++{
++	uint64_t cur_epoch = accel_autobind_shm_epoch();
++	time_t cur_rt = ZCSG(last_restart_time);
++	if (UNEXPECTED(cur_epoch != accel_autobind_cache_epoch || cur_rt != accel_autobind_cache_restart_time)) {
++		accel_autobind_reset_req_cache(release_refs);
++		if (accel_autobind_cache_inited) {
++			zend_hash_clean(&accel_autobind_sig_caches);
++			zend_hash_clean(&accel_autobind_purity_cache);
++			zend_hash_clean(&accel_autobind_imm_arr_hashes);
++		}
++		accel_autobind_cache_epoch = cur_epoch;
++		accel_autobind_cache_restart_time = cur_rt;
++		accel_autobind_stat_invalidations++;
++	}
++}
++
++static void accel_autobind_init(void)
++{
++	if (accel_autobind_enabled >= 0) return;
++	accel_autobind_enabled = ZCG(accel_directives).autobind ? 1 : 0;
++	if (accel_autobind_enabled > 0 && !accel_autobind_cache_inited) {
++		zend_hash_init(&accel_autobind_sig_caches, 16, NULL, accel_autobind_subtable_dtor, 1);
++		zend_hash_init(&accel_autobind_purity_cache, 16, NULL, accel_autobind_purity_dtor, 1);
++		zend_hash_init(&accel_autobind_imm_arr_hashes, 64, NULL, NULL, 1);
++		accel_autobind_cache_inited = true;
++		accel_autobind_cache_epoch = accel_autobind_shm_epoch();
++		accel_autobind_cache_restart_time = ZCSG(last_restart_time);
++	}
++}
++
++static void accel_autobind_dump_stats(void)
++{
++	const char *sf = getenv("OPCACHE_AUTOBIND_STAT");
++	if (sf && *sf && accel_autobind_enabled > 0) {
++		uint32_t total_entries = 0;
++		if (accel_autobind_cache_inited) {
++			HashTable *sub;
++			ZEND_HASH_FOREACH_PTR(&accel_autobind_sig_caches, sub) {
++				total_entries += zend_hash_num_elements(sub);
++			} ZEND_HASH_FOREACH_END();
++		}
++		FILE *f = fopen(sf, "w");
++		if (f) {
++			fprintf(f, "hits=%lu misses=%lu learns=%lu inv=%lu triv=%lu direct_link=%lu impure=%lu sigs=%u entries=%u\n",
++				(unsigned long)accel_autobind_stat_hits, (unsigned long)accel_autobind_stat_misses,
++				(unsigned long)accel_autobind_stat_learns, (unsigned long)accel_autobind_stat_invalidations,
++				(unsigned long)accel_autobind_stat_trivial, (unsigned long)accel_autobind_stat_direct_link,
++				(unsigned long)accel_autobind_stat_impure,
++				accel_autobind_cache_inited ? zend_hash_num_elements(&accel_autobind_sig_caches) : 0,
++				total_entries);
++			fclose(f);
++		}
++	}
++}
++
++static uint64_t accel_snapshot_epoch_cb(void)
++{
++	if (!ZCG(accelerator_enabled) || file_cache_only) return 0;
++	if (ZCSG(restart_pending) || ZCSG(restart_in_progress)) return UINT64_MAX;
++	return (accel_autobind_shm_epoch() << 32) ^ (uint64_t)ZCSG(last_restart_time);
++}
++
++static void accel_snapshot_reset_req_cb(bool release_refs)
++{
++	accel_autobind_depth = 0;
++	accel_autobind_reset_req_cache(release_refs);
++	ZCG(auto_globals_mask) = 0;
++	ZCG(request_time) = (time_t)sapi_get_request_time();
++	ZCG(cache_opline) = NULL;
++}
++
++static const char *accel_snapshot_boot_script_cb(void)
++{
++	return ZCG(accel_directives).snapshot_boot;
++}
++
++static void accel_autobind_shutdown(void)
++{
++	accel_autobind_dump_stats();
++	accel_autobind_reset_req_cache(false);
++	if (accel_autobind_cache_inited) {
++		zend_hash_destroy(&accel_autobind_sig_caches);
++		zend_hash_destroy(&accel_autobind_purity_cache);
++		zend_hash_destroy(&accel_autobind_imm_arr_hashes);
++		accel_autobind_cache_inited = false;
++	}
++	php_spl_autoload_fast_hook = NULL;
++	php_spl_autoload_before_hook = NULL;
++	php_spl_autoload_after_hook = NULL;
++	php_snapshot_opcache_epoch_hook = NULL;
++	php_snapshot_opcache_reset_req_hook = NULL;
++	php_snapshot_opcache_boot_script_hook = NULL;
++}
++
++static zend_always_inline uint64_t accel_autobind_fnv_u64(uint64_t h, uint64_t v)
++{
++	h ^= v;
++	h *= UINT64_C(1099511628211);
++	return h;
++}
++
++static zend_always_inline uint64_t accel_autobind_fnv_str(uint64_t h, const char *s, size_t len)
++{
++	for (size_t i = 0; i < len; i++) {
++		h ^= (unsigned char)s[i];
++		h *= UINT64_C(1099511628211);
++	}
++	return h;
++}
++
++static zend_always_inline zend_ulong accel_autobind_purity_key(const zend_op *opcodes, const zend_class_entry *ce)
++{
++	uint64_t h = UINT64_C(14695981039346656037);
++	h = accel_autobind_fnv_u64(h, (uint64_t)(uintptr_t)opcodes);
++	h = accel_autobind_fnv_u64(h, (uint64_t)(uintptr_t)ce);
++	return (zend_ulong)h;
++}
++
++static bool accel_autobind_add_static_prop(accel_autobind_purity_info *info, const zend_string *s, bool use_called)
++{
++	for (uint8_t i = 0; i < info->n_static_props; i++) {
++		if (info->static_prop_use_called[i] == use_called && zend_string_equals(info->static_props[i], s)) {
++			return true;
++		}
++	}
++	if (info->n_static_props >= ACCEL_AUTOBIND_MAX_STATIC_PROPS) {
++		return false;
++	}
++	info->static_prop_use_called[info->n_static_props] = use_called;
++	info->static_props[info->n_static_props] = zend_string_init(ZSTR_VAL(s), ZSTR_LEN(s), 1);
++	info->n_static_props++;
++	return true;
++}
++
++static bool accel_autobind_add_tracked_str(zend_string **arr, uint8_t *count, uint8_t max_n, const zend_string *s)
++{
++	for (uint8_t i = 0; i < *count; i++) {
++		if (zend_string_equals(arr[i], s)) {
++			return true;
++		}
++	}
++	if (*count >= max_n) {
++		return false;
++	}
++	arr[(*count)++] = zend_string_init(ZSTR_VAL(s), ZSTR_LEN(s), 1);
++	return true;
++}
++
++static bool accel_autobind_is_pure_builtin(const zend_string *lc_name, accel_autobind_purity_info *info)
++{
++	const char *s = ZSTR_VAL(lc_name);
++	size_t len = ZSTR_LEN(lc_name);
++
++	switch (len) {
++		case 4:
++			return memcmp(s, "trim", 4) == 0;
++		case 5:
++			return memcmp(s, "strtr", 5) == 0 || memcmp(s, "ltrim", 5) == 0
++				|| memcmp(s, "rtrim", 5) == 0 || memcmp(s, "count", 5) == 0;
++		case 6:
++			return memcmp(s, "strlen", 6) == 0 || memcmp(s, "strpos", 6) == 0
++				|| memcmp(s, "substr", 6) == 0 || memcmp(s, "strcmp", 6) == 0
++				|| memcmp(s, "is_int", 6) == 0;
++		case 7:
++			if (memcmp(s, "is_file", 7) == 0) { info->uses_cwd = true; return true; }
++			return memcmp(s, "strrpos", 7) == 0 || memcmp(s, "stripos", 7) == 0
++				|| memcmp(s, "strncmp", 7) == 0 || memcmp(s, "explode", 7) == 0
++				|| memcmp(s, "implode", 7) == 0 || memcmp(s, "sprintf", 7) == 0
++				|| memcmp(s, "dirname", 7) == 0 || memcmp(s, "is_bool", 7) == 0
++				|| memcmp(s, "is_null", 7) == 0;
++		case 8:
++			if (memcmp(s, "realpath", 8) == 0) { info->uses_cwd = true; return true; }
++			return memcmp(s, "strripos", 8) == 0 || memcmp(s, "in_array", 8) == 0
++				|| memcmp(s, "is_array", 8) == 0 || memcmp(s, "basename", 8) == 0
++				|| memcmp(s, "pathinfo", 8) == 0;
++		case 9:
++			return memcmp(s, "is_string", 9) == 0;
++		case 10:
++			return memcmp(s, "strtolower", 10) == 0 || memcmp(s, "strtoupper", 10) == 0
++				|| memcmp(s, "strcasecmp", 10) == 0;
++		case 11:
++			if (memcmp(s, "file_exists", 11) == 0 || memcmp(s, "is_readable", 11) == 0) {
++				info->uses_cwd = true;
++				return true;
++			}
++			return memcmp(s, "str_replace", 11) == 0 || memcmp(s, "strncasecmp", 11) == 0;
++		case 12:
++			return memcmp(s, "str_ireplace", 12) == 0 || memcmp(s, "str_contains", 12) == 0;
++		case 13:
++			return memcmp(s, "str_ends_with", 13) == 0;
++		case 15:
++			return memcmp(s, "str_starts_with", 15) == 0;
++		case 16:
++			return memcmp(s, "array_key_exists", 16) == 0;
++		case 27:
++			if (memcmp(s, "stream_resolve_include_path", 27) == 0) {
++				info->uses_cwd = true;
++				info->uses_include_path = true;
++				return true;
++			}
++			return false;
++		default:
++			return false;
++	}
++}
++
++static bool accel_autobind_verify_op_array_pure(
++	const zend_op_array *oa,
++	const zend_class_entry *owner_ce,
++	accel_autobind_purity_info *info,
++	const zend_op_array **visited,
++	uint32_t depth);
++
++static bool accel_autobind_verify_fn_call(
++	const zend_op_array *oa,
++	uint32_t op_idx,
++	const zend_string *fname_lc,
++	const zend_string *fallback_lc,
++	accel_autobind_purity_info *info,
++	const zend_op_array **visited,
++	uint32_t depth)
++{
++	/* Handle defined('LITERAL_CONST') by tracking the constant's runtime existence. */
++	const zend_string *eff_name = fallback_lc ? fallback_lc : fname_lc;
++	if (zend_string_equals_literal(eff_name, "defined")) {
++		if (fallback_lc && zend_hash_exists(EG(function_table), (zend_string *)fname_lc)) {
++			return false;
++		}
++		if (op_idx + 2 >= oa->last) {
++			return false;
++		}
++		const zend_op *arg_op = &oa->opcodes[op_idx + 1];
++		if ((arg_op->opcode != ZEND_SEND_VAL && arg_op->opcode != ZEND_SEND_VAL_EX)
++			|| arg_op->op1_type != IS_CONST) {
++			return false;
++		}
++		zval *arg_zv = RT_CONSTANT(arg_op, arg_op->op1);
++		if (Z_TYPE_P(arg_zv) != IS_STRING) {
++			return false;
++		}
++		if (fallback_lc && !accel_autobind_add_tracked_str(info->undef_fns, &info->n_undef_fns, ACCEL_AUTOBIND_MAX_UNDEF_FNS, fname_lc)) {
++			return false;
++		}
++		return accel_autobind_add_tracked_str(info->checked_consts, &info->n_checked_consts, ACCEL_AUTOBIND_MAX_CHECKED_CONSTS, Z_STR_P(arg_zv));
++	}
++
++	/* Check namespaced override first when INIT_NS_FCALL_BY_NAME is used. */
++	zend_function *resolved = zend_hash_find_ptr(EG(function_table), (zend_string *)fname_lc);
++	if (!resolved && fallback_lc) {
++		if (!accel_autobind_add_tracked_str(info->undef_fns, &info->n_undef_fns, ACCEL_AUTOBIND_MAX_UNDEF_FNS, fname_lc)) {
++			return false;
++		}
++		resolved = zend_hash_find_ptr(EG(function_table), (zend_string *)fallback_lc);
++		if (accel_autobind_is_pure_builtin(fallback_lc, info)) {
++			return (resolved == NULL || resolved->type == ZEND_INTERNAL_FUNCTION);
++		}
++	} else if (!fallback_lc && accel_autobind_is_pure_builtin(fname_lc, info)) {
++		return (resolved == NULL || resolved->type == ZEND_INTERNAL_FUNCTION);
++	}
++
++	if (!resolved) {
++		/* Unloaded extension call (e.g. apcu_fetch without ext-apcu): cannot run without throwing Error. */
++		if (!accel_autobind_add_tracked_str(info->undef_fns, &info->n_undef_fns, ACCEL_AUTOBIND_MAX_UNDEF_FNS, eff_name)) {
++			return false;
++		}
++		return true;
++	}
++
++	if (resolved->type == ZEND_USER_FUNCTION) {
++		info->has_user_fn_calls = true;
++		return accel_autobind_verify_op_array_pure(&resolved->op_array, NULL, info, visited, depth + 1);
++	}
++
++	return false;
++}
++
++/* Conservative allowlist purity verifier: declines anything not provably pure. */
++static bool accel_autobind_verify_op_array_pure(
++	const zend_op_array *oa,
++	const zend_class_entry *owner_ce,
++	accel_autobind_purity_info *info,
++	const zend_op_array **visited,
++	uint32_t depth)
++{
++	if (!oa || !oa->opcodes || oa->last == 0 || depth > ACCEL_AUTOBIND_MAX_VERIFY_DEPTH) {
++		return false;
++	}
++	for (uint32_t d = 0; d < depth; d++) {
++		if (visited[d] == oa) {
++			return false;
++		}
++	}
++	visited[depth] = oa;
++
++	for (uint32_t i = 0; i < oa->last; i++) {
++		const zend_op *op = &oa->opcodes[i];
++		switch (op->opcode) {
++			case ZEND_NOP:
++			case ZEND_EXT_STMT:
++			case ZEND_EXT_FCALL_BEGIN:
++			case ZEND_EXT_FCALL_END:
++			case ZEND_TICKS:
++			case ZEND_OP_DATA:
++			case ZEND_RECV:
++			case ZEND_RECV_INIT:
++			case ZEND_RECV_VARIADIC:
++			case ZEND_VERIFY_RETURN_TYPE:
++			case ZEND_VERIFY_NEVER_TYPE:
++			case ZEND_RETURN:
++			case ZEND_RETURN_BY_REF:
++			case ZEND_JMP:
++			case ZEND_JMPZ:
++			case ZEND_JMPNZ:
++			case ZEND_JMPZ_EX:
++			case ZEND_JMPNZ_EX:
++			case ZEND_JMP_SET:
++			case ZEND_COALESCE:
++			case ZEND_JMP_NULL:
++			case ZEND_SWITCH_LONG:
++			case ZEND_SWITCH_STRING:
++			case ZEND_MATCH:
++			case ZEND_MATCH_ERROR:
++			case ZEND_CASE:
++			case ZEND_CASE_STRICT:
++			case ZEND_QM_ASSIGN:
++			case ZEND_ASSIGN:
++			case ZEND_ASSIGN_OP:
++			case ZEND_ASSIGN_DIM:
++			case ZEND_PRE_INC:
++			case ZEND_POST_INC:
++			case ZEND_PRE_DEC:
++			case ZEND_POST_DEC:
++			case ZEND_FREE:
++			case ZEND_SEPARATE:
++			case ZEND_FE_RESET_R:
++			case ZEND_FE_FETCH_R:
++			case ZEND_FE_FREE:
++			case ZEND_ROPE_INIT:
++			case ZEND_ROPE_ADD:
++			case ZEND_ROPE_END:
++			case ZEND_CONCAT:
++			case ZEND_FAST_CONCAT:
++			case ZEND_CAST:
++			case ZEND_BOOL:
++			case ZEND_BOOL_NOT:
++			case ZEND_BOOL_XOR:
++			case ZEND_IS_IDENTICAL:
++			case ZEND_IS_NOT_IDENTICAL:
++			case ZEND_IS_EQUAL:
++			case ZEND_IS_NOT_EQUAL:
++			case ZEND_IS_SMALLER:
++			case ZEND_IS_SMALLER_OR_EQUAL:
++			case ZEND_SPACESHIP:
++			case ZEND_ADD:
++			case ZEND_SUB:
++			case ZEND_MUL:
++			case ZEND_DIV:
++			case ZEND_MOD:
++			case ZEND_SL:
++			case ZEND_SR:
++			case ZEND_BW_OR:
++			case ZEND_BW_AND:
++			case ZEND_BW_XOR:
++			case ZEND_BW_NOT:
++			case ZEND_INIT_ARRAY:
++			case ZEND_ADD_ARRAY_ELEMENT:
++			case ZEND_FETCH_DIM_R:
++			case ZEND_FETCH_DIM_IS:
++			case ZEND_ISSET_ISEMPTY_DIM_OBJ:
++			case ZEND_FETCH_LIST_R:
++			case ZEND_COUNT:
++			case ZEND_STRLEN:
++			case ZEND_TYPE_CHECK:
++			case ZEND_IN_ARRAY:
++			case ZEND_ARRAY_KEY_EXISTS:
++			case ZEND_SEND_VAL:
++			case ZEND_SEND_VAL_EX:
++			case ZEND_SEND_VAR:
++			case ZEND_SEND_VAR_EX:
++			case ZEND_SEND_VAR_NO_REF:
++			case ZEND_SEND_VAR_NO_REF_EX:
++			case ZEND_SEND_REF:
++			case ZEND_SEND_USER:
++			case ZEND_CHECK_UNDEF_ARGS:
++			case ZEND_DO_ICALL:
++			case ZEND_DO_UCALL:
++			case ZEND_DO_FCALL_BY_NAME:
++			case ZEND_DO_FCALL:
++			case ZEND_JMP_FRAMELESS:
++				break;
++
++			case ZEND_FRAMELESS_ICALL_0:
++			case ZEND_FRAMELESS_ICALL_1:
++			case ZEND_FRAMELESS_ICALL_2:
++			case ZEND_FRAMELESS_ICALL_3: {
++				const zend_function *flf = ZEND_FLF_FUNC(op);
++				if (!flf || !flf->common.function_name
++					|| !accel_autobind_is_pure_builtin(flf->common.function_name, info)) {
++					return false;
++				}
++				break;
++			}
++
++			case ZEND_FETCH_OBJ_R:
++			case ZEND_FETCH_OBJ_IS:
++			case ZEND_FETCH_OBJ_W:
++			case ZEND_ISSET_ISEMPTY_PROP_OBJ:
++				if (op->op1_type != IS_UNUSED) {
++					return false;
++				}
++				break;
++
++			case ZEND_FETCH_STATIC_PROP_R:
++			case ZEND_FETCH_STATIC_PROP_IS: {
++				uint32_t fetch_type = op->op2.num & ZEND_FETCH_CLASS_MASK;
++				if (!owner_ce || op->op2_type != IS_UNUSED
++					|| (fetch_type != ZEND_FETCH_CLASS_SELF && fetch_type != ZEND_FETCH_CLASS_STATIC)
++					|| op->op1_type != IS_CONST) {
++					return false;
++				}
++				zval *pname = RT_CONSTANT(op, op->op1);
++				if (Z_TYPE_P(pname) != IS_STRING) {
++					return false;
++				}
++				bool use_called = (fetch_type == ZEND_FETCH_CLASS_STATIC);
++				if (!accel_autobind_add_static_prop(info, Z_STR_P(pname), use_called)) {
++					return false;
++				}
++				break;
++			}
++
++			case ZEND_INIT_DYNAMIC_CALL: {
++				/* Allow only direct invocation of a static property on self (verified at runtime as a 0-capture pure closure). */
++				if (i == 0 || (op->op2_type != IS_CV && op->op2_type != IS_TMP_VAR && op->op2_type != IS_VAR)) {
++					return false;
++				}
++				const zend_op *prev = &oa->opcodes[i - 1];
++				if (prev->opcode != ZEND_FETCH_STATIC_PROP_R
++					|| prev->result_type != op->op2_type
++					|| prev->result.var != op->op2.var) {
++					return false;
++				}
++				break;
++			}
++
++			case ZEND_INIT_METHOD_CALL: {
++				if (!owner_ce || op->op1_type != IS_UNUSED || op->op2_type != IS_CONST) {
++					return false;
++				}
++				zval *mname = RT_CONSTANT(op, op->op2);
++				if (Z_TYPE_P(mname) != IS_STRING) {
++					return false;
++				}
++				zend_string *lc_m = zend_string_tolower(Z_STR_P(mname));
++				zend_function *mfn = zend_hash_find_ptr(&owner_ce->function_table, lc_m);
++				zend_string_release(lc_m);
++				if (!mfn || mfn->type != ZEND_USER_FUNCTION) {
++					return false;
++				}
++				if (!accel_autobind_verify_op_array_pure(&mfn->op_array, owner_ce, info, visited, depth + 1)) {
++					return false;
++				}
++				break;
++			}
++
++			case ZEND_INIT_STATIC_METHOD_CALL: {
++				uint32_t fetch_type = op->op1.num & ZEND_FETCH_CLASS_MASK;
++				if (!owner_ce || op->op1_type != IS_UNUSED || op->op2_type != IS_CONST
++					|| (fetch_type != ZEND_FETCH_CLASS_SELF && fetch_type != ZEND_FETCH_CLASS_STATIC)) {
++					return false;
++				}
++				const zend_class_entry *target_ce = (fetch_type == ZEND_FETCH_CLASS_SELF && oa->scope) ? oa->scope : owner_ce;
++				zval *mname = RT_CONSTANT(op, op->op2);
++				if (Z_TYPE_P(mname) != IS_STRING) {
++					return false;
++				}
++				zend_string *lc_m = zend_string_tolower(Z_STR_P(mname));
++				zend_function *mfn = zend_hash_find_ptr(&target_ce->function_table, lc_m);
++				zend_string_release(lc_m);
++				if (!mfn || mfn->type != ZEND_USER_FUNCTION) {
++					return false;
++				}
++				if (!accel_autobind_verify_op_array_pure(&mfn->op_array, owner_ce, info, visited, depth + 1)) {
++					return false;
++				}
++				break;
++			}
++
++			case ZEND_INIT_FCALL:
++			case ZEND_INIT_FCALL_BY_NAME: {
++				if (op->op2_type != IS_CONST) {
++					return false;
++				}
++				zval *fn_zv = RT_CONSTANT(op, op->op2);
++				if (Z_TYPE_P(fn_zv) != IS_STRING) {
++					return false;
++				}
++				zend_string *lc_fn = zend_string_tolower(Z_STR_P(fn_zv));
++				bool ok = accel_autobind_verify_fn_call(oa, i, lc_fn, NULL, info, visited, depth);
++				zend_string_release(lc_fn);
++				if (!ok) {
++					return false;
++				}
++				break;
++			}
++
++			case ZEND_INIT_NS_FCALL_BY_NAME: {
++				if (op->op2_type != IS_CONST) {
++					return false;
++				}
++				zval *fn_zv = RT_CONSTANT(op, op->op2);
++				zval *lc_ns_zv = fn_zv + 1;
++				zval *lc_unq_zv = fn_zv + 2;
++				if (Z_TYPE_P(lc_ns_zv) != IS_STRING || Z_TYPE_P(lc_unq_zv) != IS_STRING) {
++					return false;
++				}
++				if (!accel_autobind_verify_fn_call(oa, i, Z_STR_P(lc_ns_zv), Z_STR_P(lc_unq_zv), info, visited, depth)) {
++					return false;
++				}
++				break;
++			}
++
++			case ZEND_FETCH_CONSTANT: {
++				if (op->op2_type != IS_CONST) {
++					return false;
++				}
++				zval *c_zv = RT_CONSTANT(op, op->op2);
++				if (Z_TYPE_P(c_zv) != IS_STRING) {
++					return false;
++				}
++				zend_constant *c = zend_hash_find_ptr(EG(zend_constants), Z_STR_P(c_zv));
++				if (!c && (op->op1.num & IS_CONSTANT_UNQUALIFIED_IN_NAMESPACE)) {
++					const char *slash = zend_memrchr(Z_STRVAL_P(c_zv), '\\', Z_STRLEN_P(c_zv));
++					if (slash) {
++						size_t ulen = (size_t)((Z_STRVAL_P(c_zv) + Z_STRLEN_P(c_zv)) - (slash + 1));
++						c = zend_hash_str_find_ptr(EG(zend_constants), slash + 1, ulen);
++						if (c && !accel_autobind_add_tracked_str(info->checked_consts, &info->n_checked_consts, ACCEL_AUTOBIND_MAX_CHECKED_CONSTS, Z_STR_P(c_zv))) {
++							return false;
++						}
++					}
++				}
++				if (!c || !(ZEND_CONSTANT_FLAGS(c) & CONST_PERSISTENT)) {
++					return false;
++				}
++				break;
++			}
++
++			case ZEND_DEFINED: {
++				if (op->op1_type != IS_CONST) {
++					return false;
++				}
++				zval *c_zv = RT_CONSTANT(op, op->op1);
++				if (Z_TYPE_P(c_zv) != IS_STRING) {
++					return false;
++				}
++				if (!accel_autobind_add_tracked_str(info->checked_consts, &info->n_checked_consts, ACCEL_AUTOBIND_MAX_CHECKED_CONSTS, Z_STR_P(c_zv))) {
++					return false;
++				}
++				break;
++			}
++
++			case ZEND_INCLUDE_OR_EVAL:
++				if (op->extended_value == ZEND_EVAL) {
++					return false;
++				}
++				info->uses_cwd = true;
++				info->uses_include_path = true;
++				break;
++
++			default:
++				return false;
++		}
++	}
++	return true;
++}
++
++static const accel_autobind_purity_info *accel_autobind_get_purity_info(const zend_function *fn, const zend_object *obj)
++{
++	if (!fn || !obj || fn->type != ZEND_USER_FUNCTION || !fn->common.scope) {
++		return NULL;
++	}
++	if (UNEXPECTED(zend_object_is_lazy((zend_object *)obj))) {
++		return NULL;
++	}
++	if (obj->ce != fn->common.scope && !instanceof_function(obj->ce, fn->common.scope)) {
++		return NULL;
++	}
++	if (obj->ce->default_properties_count > ACCEL_AUTOBIND_MAX_GUARD_PROPS || obj->properties != NULL) {
++		return NULL;
++	}
++	if (UNEXPECTED(obj->ce->__get != NULL || obj->ce->__isset != NULL)) {
++		return NULL;
++	}
++	const zend_op_array *oa = &fn->op_array;
++	if (!oa->opcodes || oa->last == 0) {
++		return NULL;
++	}
++	/* Require OPcache SHM-persisted immutable class & opcodes so (opcodes, ce) keys never alias across requests. */
++	if (UNEXPECTED(!(oa->fn_flags & ZEND_ACC_IMMUTABLE) || !(obj->ce->ce_flags & ZEND_ACC_IMMUTABLE))) {
++		return NULL;
++	}
++
++	zend_ulong key = accel_autobind_purity_key(oa->opcodes, obj->ce);
++	accel_autobind_purity_info *cached = zend_hash_index_find_ptr(&accel_autobind_purity_cache, key);
++	if (cached && EXPECTED(cached->opcodes == oa->opcodes && cached->ce == obj->ce)) {
++		if (!cached->pure) {
++			return NULL;
++		}
++		for (uint8_t i = 0; i < cached->n_undef_fns; i++) {
++			if (UNEXPECTED(zend_hash_exists(EG(function_table), cached->undef_fns[i]))) {
++				return NULL;
++			}
++		}
++		return cached;
++	}
++
++	/* Reject any loader class with PHP 8.4+ property hooks (property reads may run arbitrary user code). */
++	bool has_hooks = false;
++	zend_property_info *pi;
++	ZEND_HASH_FOREACH_PTR(&obj->ce->properties_info, pi) {
++		if (pi->hooks != NULL) {
++			has_hooks = true;
++			break;
++		}
++	} ZEND_HASH_FOREACH_END();
++
++	accel_autobind_purity_info *info = pecalloc(1, sizeof(accel_autobind_purity_info), 1);
++	info->opcodes = oa->opcodes;
++	info->ce = obj->ce;
++	if (!has_hooks) {
++		const zend_op_array *visited[ACCEL_AUTOBIND_MAX_VERIFY_DEPTH + 1];
++		info->pure = accel_autobind_verify_op_array_pure(oa, obj->ce, info, visited, 0);
++	}
++	/* Decline caching when external user functions were inspected (avoid stale cross-request user fn defs). */
++	if (info->has_user_fn_calls) {
++		bool pure_ok = info->pure;
++		accel_autobind_purity_info_free(info);
++		if (!pure_ok) {
++			accel_autobind_purity_info *neg = pecalloc(1, sizeof(accel_autobind_purity_info), 1);
++			neg->opcodes = oa->opcodes;
++			neg->ce = obj->ce;
++			neg->pure = false;
++			zend_hash_index_update_ptr(&accel_autobind_purity_cache, key, neg);
++		}
++		return NULL;
++	}
++	zend_hash_index_update_ptr(&accel_autobind_purity_cache, key, info);
++	if (!info->pure) {
++		return NULL;
++	}
++	return info;
++}
++
++/* Exact recursive deterministic hash of an array property (zero sampling).
++ * Immutable OPcache SHM arrays cannot mutate within an epoch, so their exact hash is memoized by pointer. */
++static bool accel_autobind_hash_array_exact(uint64_t *h_io, const HashTable *ht, uint32_t depth)
++{
++	if (depth > ACCEL_AUTOBIND_MAX_ARRAY_DEPTH) {
++		return false;
++	}
++	bool is_imm = (GC_FLAGS(ht) & IS_ARRAY_IMMUTABLE) != 0;
++	if (is_imm && accel_autobind_cache_inited) {
++		void *cached = zend_hash_index_find_ptr(&accel_autobind_imm_arr_hashes, (zend_ulong)(uintptr_t)ht);
++		if (EXPECTED(cached != NULL)) {
++			*h_io = accel_autobind_fnv_u64(*h_io, (uint64_t)(uintptr_t)cached);
++			return true;
++		}
++	}
++	uint64_t h = is_imm ? UINT64_C(14695981039346656037) : *h_io;
++	uint32_t n = zend_hash_num_elements(ht);
++	h = accel_autobind_fnv_u64(h, (uint64_t)n);
++	h = accel_autobind_fnv_u64(h, (uint64_t)HT_IS_PACKED(ht));
++	h = accel_autobind_fnv_u64(h, (uint64_t)ht->nNextFreeElement);
++	if (n == 0) {
++		if (is_imm && accel_autobind_cache_inited) {
++			uint64_t memo = h | 1ULL;
++			zend_hash_index_update_ptr(&accel_autobind_imm_arr_hashes, (zend_ulong)(uintptr_t)ht, (void *)(uintptr_t)memo);
++			*h_io = accel_autobind_fnv_u64(*h_io, memo);
++		} else {
++			*h_io = h;
++		}
++		return true;
++	}
++	if (HT_IS_PACKED(ht)) {
++		const zval *p = ht->arPacked;
++		const zval *end = p + ht->nNumUsed;
++		uint32_t idx = 0;
++		for (; p < end; p++, idx++) {
++			uint8_t t = Z_TYPE_P(p);
++			if (t == IS_UNDEF) continue;
++			h = accel_autobind_fnv_u64(h, idx);
++			h = accel_autobind_fnv_u64(h, t);
++			switch (t) {
++				case IS_NULL:
++				case IS_FALSE:
++				case IS_TRUE:
++					break;
++				case IS_LONG:
++					h = accel_autobind_fnv_u64(h, (uint64_t)Z_LVAL_P(p));
++					break;
++				case IS_DOUBLE: {
++					uint64_t bits = 0;
++					double dv = Z_DVAL_P(p);
++					memcpy(&bits, &dv, sizeof(bits));
++					h = accel_autobind_fnv_u64(h, bits);
++					break;
++				}
++				case IS_STRING:
++					h = accel_autobind_fnv_u64(h, (uint64_t)Z_STRLEN_P(p));
++					h = accel_autobind_fnv_str(h, Z_STRVAL_P(p), Z_STRLEN_P(p));
++					break;
++				case IS_ARRAY:
++					if (!accel_autobind_hash_array_exact(&h, Z_ARRVAL_P(p), depth + 1)) {
++						return false;
++					}
++					break;
++				default:
++					return false;
++			}
++		}
++	} else {
++		const Bucket *p = ht->arData;
++		const Bucket *end = p + ht->nNumUsed;
++		for (; p < end; p++) {
++			uint8_t t = Z_TYPE(p->val);
++			if (t == IS_UNDEF) continue;
++			if (p->key) {
++				h = accel_autobind_fnv_u64(h, (uint64_t)ZSTR_LEN(p->key));
++				h = accel_autobind_fnv_str(h, ZSTR_VAL(p->key), ZSTR_LEN(p->key));
++			} else {
++				h = accel_autobind_fnv_u64(h, 0x9e3779b97f4a7c15ULL);
++				h = accel_autobind_fnv_u64(h, p->h);
++			}
++			h = accel_autobind_fnv_u64(h, t);
++			switch (t) {
++				case IS_NULL:
++				case IS_FALSE:
++				case IS_TRUE:
++					break;
++				case IS_LONG:
++					h = accel_autobind_fnv_u64(h, (uint64_t)Z_LVAL(p->val));
++					break;
++				case IS_DOUBLE: {
++					uint64_t bits = 0;
++					double dv = Z_DVAL(p->val);
++					memcpy(&bits, &dv, sizeof(bits));
++					h = accel_autobind_fnv_u64(h, bits);
++					break;
++				}
++				case IS_STRING:
++					h = accel_autobind_fnv_u64(h, (uint64_t)Z_STRLEN(p->val));
++					h = accel_autobind_fnv_str(h, Z_STRVAL(p->val), Z_STRLEN(p->val));
++					break;
++				case IS_ARRAY:
++					if (!accel_autobind_hash_array_exact(&h, Z_ARRVAL(p->val), depth + 1)) {
++						return false;
++					}
++					break;
++				default:
++					return false;
++			}
++		}
++	}
++	if (is_imm && accel_autobind_cache_inited) {
++		uint64_t memo = h | 1ULL;
++		zend_hash_index_update_ptr(&accel_autobind_imm_arr_hashes, (zend_ulong)(uintptr_t)ht, (void *)(uintptr_t)memo);
++		*h_io = accel_autobind_fnv_u64(*h_io, memo);
++	} else {
++		*h_io = h;
++	}
++	return true;
++}
++
++static bool accel_autobind_hash_zval_exact(uint64_t *h_io, zval *zv, bool allow_pure_closure, accel_autobind_prop_guard *g_out, bool pin_refs)
++{
++	uint8_t t = Z_TYPE_P(zv);
++	uint64_t h = accel_autobind_fnv_u64(*h_io, (uint64_t)t);
++	if (g_out) {
++		g_out->type = t;
++	}
++	switch (t) {
++		case IS_UNDEF:
++		case IS_NULL:
++		case IS_FALSE:
++		case IS_TRUE:
++			break;
++		case IS_LONG:
++			h = accel_autobind_fnv_u64(h, (uint64_t)Z_LVAL_P(zv));
++			if (g_out) g_out->u.lval = Z_LVAL_P(zv);
++			break;
++		case IS_DOUBLE: {
++			uint64_t bits = 0;
++			double dv = Z_DVAL_P(zv);
++			memcpy(&bits, &dv, sizeof(bits));
++			h = accel_autobind_fnv_u64(h, bits);
++			if (g_out) g_out->u.dval = dv;
++			break;
++		}
++		case IS_STRING: {
++			zend_string *s = Z_STR_P(zv);
++			h = accel_autobind_fnv_u64(h, (uint64_t)ZSTR_LEN(s));
++			h = accel_autobind_fnv_str(h, ZSTR_VAL(s), ZSTR_LEN(s));
++			if (g_out) {
++				if (pin_refs) {
++					zend_string_addref(s);
++				}
++				g_out->u.str = s;
++			}
++			break;
++		}
++		case IS_ARRAY: {
++			HashTable *ht = Z_ARR_P(zv);
++			if (!accel_autobind_hash_array_exact(&h, ht, 0)) {
++				if (g_out) g_out->type = IS_UNDEF;
++				return false;
++			}
++			if (g_out) {
++				if (pin_refs) {
++					GC_TRY_ADDREF(ht);
++				}
++				g_out->u.arr = ht;
++			}
++			break;
++		}
++		case IS_OBJECT: {
++			if (!allow_pure_closure || !instanceof_function(Z_OBJCE_P(zv), zend_ce_closure)) {
++				if (g_out) g_out->type = IS_UNDEF;
++				return false;
++			}
++			zend_object *cobj = Z_OBJ_P(zv);
++			const zend_function *cfn = zend_get_closure_method_def(cobj);
++			zval *cthis = zend_get_closure_this_ptr(zv);
++			if (!cfn || cfn->type != ZEND_USER_FUNCTION || !cfn->op_array.opcodes
++				|| (cthis && Z_TYPE_P(cthis) != IS_UNDEF)
++				|| cfn->op_array.static_variables != NULL) {
++				if (g_out) g_out->type = IS_UNDEF;
++				return false;
++			}
++			zend_ulong ckey = accel_autobind_purity_key(cfn->op_array.opcodes, NULL);
++			accel_autobind_purity_info *cp = accel_autobind_cache_inited
++				? zend_hash_index_find_ptr(&accel_autobind_purity_cache, ckey)
++				: NULL;
++			if (!cp || cp->opcodes != cfn->op_array.opcodes || cp->ce != NULL) {
++				cp = pecalloc(1, sizeof(accel_autobind_purity_info), 1);
++				cp->opcodes = cfn->op_array.opcodes;
++				cp->ce = NULL;
++				const zend_op_array *visited[ACCEL_AUTOBIND_MAX_VERIFY_DEPTH + 1];
++				bool cpure = accel_autobind_verify_op_array_pure(&cfn->op_array, NULL, cp, visited, 0);
++				cp->pure = (cpure && cp->n_static_props == 0 && cp->n_undef_fns == 0 && cp->n_checked_consts == 0 && !cp->has_user_fn_calls);
++				if (accel_autobind_cache_inited) {
++					zend_hash_index_update_ptr(&accel_autobind_purity_cache, ckey, cp);
++				} else {
++					bool ok = cp->pure;
++					accel_autobind_purity_info_free(cp);
++					if (!ok) {
++						if (g_out) g_out->type = IS_UNDEF;
++						return false;
++					}
++					cp = NULL;
++				}
++			}
++			if (cp && !cp->pure) {
++				if (g_out) g_out->type = IS_UNDEF;
++				return false;
++			}
++			h = accel_autobind_fnv_u64(h, (uintptr_t)cfn->op_array.opcodes);
++			if (g_out) {
++				g_out->u.closure.obj = cobj;
++				g_out->u.closure.handle = cobj->handle;
++				g_out->u.closure.opcodes = cfn->op_array.opcodes;
++			}
++			break;
++		}
++		default:
++			if (g_out) g_out->type = IS_UNDEF;
++			return false;
++	}
++	*h_io = h;
++	return true;
++}
++
++static zend_always_inline bool accel_autobind_prop_guard_matches(const accel_autobind_prop_guard *g, const zval *zv)
++{
++	uint8_t t = Z_TYPE_P(zv);
++	if (UNEXPECTED(t != g->type)) {
++		return false;
++	}
++	switch (t) {
++		case IS_ARRAY:
++			/* Exact O(1) check: COW-pin (GC_TRY_ADDREF) forces SEPARATE_ARRAY on any mutation. */
++			return EXPECTED(Z_ARR_P(zv) == g->u.arr);
++		case IS_STRING:
++			return EXPECTED(Z_STR_P(zv) == g->u.str);
++		case IS_LONG:
++			return EXPECTED(Z_LVAL_P(zv) == g->u.lval);
++		case IS_DOUBLE:
++			return EXPECTED(memcmp(&Z_DVAL_P(zv), &g->u.dval, sizeof(double)) == 0);
++		case IS_OBJECT:
++			return EXPECTED(Z_OBJ_P(zv) == g->u.closure.obj && Z_OBJ_P(zv)->handle == g->u.closure.handle);
++		default:
++			return true;
++	}
++}
++
++static zval *accel_autobind_find_static_prop(const zend_class_entry *ce, zend_string *name, uint32_t *offset_out)
++{
++	zend_property_info *pi = zend_hash_find_ptr(&ce->properties_info, name);
++	if (!pi || !(pi->flags & ZEND_ACC_STATIC) || !CE_STATIC_MEMBERS(ce)) {
++		return NULL;
++	}
++	if (offset_out) {
++		*offset_out = pi->offset;
++	}
++	return &CE_STATIC_MEMBERS(ce)[pi->offset];
++}
++
++static zend_always_inline accel_autobind_req_slot *accel_autobind_find_req_slot(const zend_function *fn, zend_object *obj, uint64_t prefix_sig)
++{
++	for (uint32_t s = 0; s < accel_autobind_req_slot_count; s++) {
++		accel_autobind_req_slot *sl = &accel_autobind_req_slots[s];
++		if (sl->obj == obj && sl->obj_handle == obj->handle && sl->obj_ce == obj->ce
++			&& sl->fn == fn && sl->prefix == prefix_sig) {
++			return sl;
++		}
++	}
++	return NULL;
++}
++
++static zend_always_inline bool accel_autobind_slot_guard_valid(accel_autobind_req_slot *sl, zend_object *obj)
++{
++	if (UNEXPECTED(obj->properties != NULL || !sl->pinfo || zend_object_is_lazy(obj))) {
++		return false;
++	}
++	const accel_autobind_purity_info *pinfo = sl->pinfo;
++	if (UNEXPECTED(pinfo->n_undef_fns > 0 && EG(function_table)->nNumUsed != sl->func_table_used)) {
++		for (uint8_t i = 0; i < pinfo->n_undef_fns; i++) {
++			if (UNEXPECTED(zend_hash_exists(EG(function_table), pinfo->undef_fns[i]))) {
++				return false;
++			}
++		}
++		sl->func_table_used = EG(function_table)->nNumUsed;
++	}
++	if (UNEXPECTED(pinfo->n_checked_consts > 0 && EG(zend_constants)->nNumUsed != sl->const_table_used)) {
++		uint8_t mask = 0;
++		for (uint8_t i = 0; i < pinfo->n_checked_consts; i++) {
++			if (zend_hash_exists(EG(zend_constants), pinfo->checked_consts[i])) {
++				mask |= (uint8_t)(1u << i);
++			}
++		}
++		if (mask != sl->checked_const_mask) {
++			return false;
++		}
++		sl->const_table_used = EG(zend_constants)->nNumUsed;
++	}
++	if (UNEXPECTED(pinfo->uses_cwd && zend_cwd_epoch != sl->cwd_epoch)) {
++		char cur_cwd[MAXPATHLEN];
++		if (UNEXPECTED(!VCWD_GETCWD(cur_cwd, sizeof(cur_cwd)))) {
++			return false;
++		}
++		size_t cur_len = strlen(cur_cwd);
++		if (UNEXPECTED(cur_len != sl->cwd_len || (cur_len > 0 && memcmp(cur_cwd, sl->cwd_buf, cur_len) != 0))) {
++			return false;
++		}
++		sl->cwd_epoch = zend_cwd_epoch;
++	}
++	if (pinfo->uses_include_path) {
++		const char *ip = PG(include_path) ? PG(include_path) : "";
++		uint32_t cur_ini = EG(modified_ini_directives) ? zend_hash_num_elements(EG(modified_ini_directives)) : 0;
++		if (UNEXPECTED(ip != sl->inc_path_ptr || cur_ini != sl->mod_ini_cnt)) {
++			uint64_t iph = accel_autobind_fnv_str(UINT64_C(14695981039346656037), ip, strlen(ip));
++			if (UNEXPECTED(iph != sl->inc_path_hash)) {
++				return false;
++			}
++			sl->inc_path_ptr = ip;
++			sl->mod_ini_cnt = cur_ini;
++		}
++	}
++	for (uint32_t i = 0; i < sl->nguards; i++) {
++		if (UNEXPECTED(!accel_autobind_prop_guard_matches(&sl->guards[i], OBJ_PROP_NUM(obj, i)))) {
++			return false;
++		}
++	}
++	if (sl->n_sguards > 0) {
++		for (uint8_t i = 0; i < sl->n_sguards; i++) {
++			zval *sm = CE_STATIC_MEMBERS(sl->sguard_ces[i]);
++			if (UNEXPECTED(!sm || !accel_autobind_prop_guard_matches(&sl->sguards[i], &sm[sl->sguard_offsets[i]]))) {
++				return false;
++			}
++		}
++	}
++	return true;
++}
++
++static bool accel_autobind_compute_sig_readonly(const zend_function *fn, zend_object *obj, uint64_t prefix_sig, uint64_t *sig_out)
++{
++	const accel_autobind_purity_info *pinfo = accel_autobind_get_purity_info(fn, obj);
++	if (!pinfo) {
++		return false;
++	}
++	zend_class_entry *ce = obj->ce;
++	uint32_t nprops = ce->default_properties_count;
++	uint64_t h = prefix_sig;
++	h = accel_autobind_fnv_u64(h, (uintptr_t)fn->op_array.opcodes);
++	if (ce->name) {
++		h = accel_autobind_fnv_u64(h, ZSTR_HASH(ce->name));
++	}
++	if (pinfo->uses_cwd) {
++		char cur_cwd[MAXPATHLEN];
++		if (!VCWD_GETCWD(cur_cwd, sizeof(cur_cwd))) return false;
++		size_t cwd_len = strlen(cur_cwd);
++		h = accel_autobind_fnv_u64(h, (uint64_t)cwd_len);
++		if (cwd_len > 0) h = accel_autobind_fnv_str(h, cur_cwd, cwd_len);
++	}
++	if (pinfo->uses_include_path) {
++		const char *ip = PG(include_path) ? PG(include_path) : "";
++		uint64_t iph = accel_autobind_fnv_str(UINT64_C(14695981039346656037), ip, strlen(ip));
++		h = accel_autobind_fnv_u64(h, iph);
++	}
++	if (pinfo->n_checked_consts > 0) {
++		uint8_t mask = 0;
++		for (uint8_t i = 0; i < pinfo->n_checked_consts; i++) {
++			if (zend_hash_exists(EG(zend_constants), pinfo->checked_consts[i])) {
++				mask |= (uint8_t)(1u << i);
++			}
++		}
++		h = accel_autobind_fnv_u64(h, (uint64_t)mask);
++	}
++	for (uint32_t i = 0; i < nprops; i++) {
++		if (!accel_autobind_hash_zval_exact(&h, OBJ_PROP_NUM(obj, i), false, NULL, false)) {
++			return false;
++		}
++	}
++	for (uint8_t i = 0; i < pinfo->n_static_props; i++) {
++		const zend_class_entry *sce = pinfo->static_prop_use_called[i] ? ce : fn->common.scope;
++		zval *szv = accel_autobind_find_static_prop(sce, pinfo->static_props[i], NULL);
++		if (!szv || !accel_autobind_hash_zval_exact(&h, szv, true, NULL, false)) {
++			return false;
++		}
++	}
++	*sig_out = h;
++	return true;
++}
++
++static accel_autobind_req_slot *accel_autobind_compute_sig_and_cache(const zend_function *fn, zend_object *obj, uint64_t prefix_sig, uint64_t *sig_out)
++{
++	if (UNEXPECTED(EG(flags) & EG_FLAGS_IN_SHUTDOWN)) {
++		return NULL;
++	}
++	const accel_autobind_purity_info *pinfo = accel_autobind_get_purity_info(fn, obj);
++	if (!pinfo) {
++		return NULL;
++	}
++	accel_autobind_req_slot *sl = accel_autobind_find_req_slot(fn, obj, prefix_sig);
++	if (!sl) {
++		if (accel_autobind_req_slot_count < ACCEL_AUTOBIND_REQ_SLOTS) {
++			sl = &accel_autobind_req_slots[accel_autobind_req_slot_count++];
++		} else {
++			sl = &accel_autobind_req_slots[accel_autobind_req_slot_next++ % ACCEL_AUTOBIND_REQ_SLOTS];
++		}
++	}
++	accel_autobind_release_slot(sl, true);
++
++	zend_class_entry *ce = obj->ce;
++	uint32_t nprops = ce->default_properties_count;
++	uint64_t h = prefix_sig;
++	h = accel_autobind_fnv_u64(h, (uintptr_t)fn->op_array.opcodes);
++	if (ce->name) {
++		h = accel_autobind_fnv_u64(h, ZSTR_HASH(ce->name));
++	}
++	if (pinfo->uses_cwd) {
++		char cur_cwd[MAXPATHLEN];
++		if (!VCWD_GETCWD(cur_cwd, sizeof(cur_cwd))) return NULL;
++		size_t cwd_len = strlen(cur_cwd);
++		sl->cwd_len = cwd_len;
++		sl->cwd_epoch = zend_cwd_epoch;
++		if (cwd_len > 0) {
++			memcpy(sl->cwd_buf, cur_cwd, cwd_len);
++			h = accel_autobind_fnv_u64(h, (uint64_t)cwd_len);
++			h = accel_autobind_fnv_str(h, sl->cwd_buf, cwd_len);
++		} else {
++			h = accel_autobind_fnv_u64(h, 0);
++		}
++	}
++	if (pinfo->uses_include_path) {
++		const char *ip = PG(include_path) ? PG(include_path) : "";
++		uint64_t iph = accel_autobind_fnv_str(UINT64_C(14695981039346656037), ip, strlen(ip));
++		sl->inc_path_ptr = ip;
++		sl->inc_path_hash = iph;
++		sl->mod_ini_cnt = EG(modified_ini_directives) ? zend_hash_num_elements(EG(modified_ini_directives)) : 0;
++		h = accel_autobind_fnv_u64(h, iph);
++	}
++	sl->func_table_used = EG(function_table)->nNumUsed;
++	sl->const_table_used = EG(zend_constants)->nNumUsed;
++	uint8_t cmask = 0;
++	if (pinfo->n_checked_consts > 0) {
++		for (uint8_t i = 0; i < pinfo->n_checked_consts; i++) {
++			if (zend_hash_exists(EG(zend_constants), pinfo->checked_consts[i])) {
++				cmask |= (uint8_t)(1u << i);
++			}
++		}
++		sl->checked_const_mask = cmask;
++		h = accel_autobind_fnv_u64(h, (uint64_t)cmask);
++	}
++
++	for (uint32_t i = 0; i < nprops; i++) {
++		if (!accel_autobind_hash_zval_exact(&h, OBJ_PROP_NUM(obj, i), false, &sl->guards[i], true)) {
++			sl->nguards = i;
++			accel_autobind_release_slot(sl, true);
++			return NULL;
++		}
++	}
++	sl->nguards = nprops;
++
++	for (uint8_t i = 0; i < pinfo->n_static_props; i++) {
++		const zend_class_entry *sce = pinfo->static_prop_use_called[i] ? ce : fn->common.scope;
++		sl->sguard_ces[i] = sce;
++		zval *szv = accel_autobind_find_static_prop(sce, pinfo->static_props[i], &sl->sguard_offsets[i]);
++		if (!szv || !accel_autobind_hash_zval_exact(&h, szv, true, &sl->sguards[i], true)) {
++			sl->n_sguards = i;
++			accel_autobind_release_slot(sl, true);
++			return NULL;
++		}
++	}
++	sl->n_sguards = pinfo->n_static_props;
++	sl->obj = obj;
++	sl->obj_handle = obj->handle;
++	sl->obj_ce = ce;
++	sl->fn = fn;
++	sl->pinfo = pinfo;
++	sl->prefix = prefix_sig;
++	sl->sig = h;
++	sl->sub = zend_hash_index_find_ptr(&accel_autobind_sig_caches, (zend_ulong)h);
++	if (sig_out) *sig_out = h;
++	return sl;
++}
++
++static zend_always_inline HashTable *accel_autobind_get_subtable(const zend_function *fn, zend_object *obj, uint64_t prefix_sig)
++{
++	accel_autobind_req_slot *sl = accel_autobind_find_req_slot(fn, obj, prefix_sig);
++	if (EXPECTED(sl != NULL && accel_autobind_slot_guard_valid(sl, obj))) {
++		return sl->sub;
++	}
++	sl = accel_autobind_compute_sig_and_cache(fn, obj, prefix_sig, NULL);
++	return sl ? sl->sub : NULL;
++}
++
++static bool accel_autobind_is_pure_script(
++	const zend_persistent_script *ps,
++	bool *trivially_linked_out,
++	const zend_op **single_decl_op_out)
++{
++	if (!ps || ps->corrupted || ps->is_phar || ps->num_warnings != 0 || ps->compiler_halt_offset != 0) {
++		return false;
++	}
++	if (!zend_accel_in_shm((void*)ps)) {
++		return false;
++	}
++	if (zend_hash_num_elements(&ps->script.function_table) != 0) {
++		return false;
++	}
++	if (zend_hash_num_elements(&ps->script.class_table) == 0) {
++		return false;
++	}
++	const zend_op_array *oa = &ps->script.main_op_array;
++	if (oa->num_dynamic_func_defs != 0 || oa->static_variables != NULL || oa->last_try_catch != 0) {
++		return false;
++	}
++	uint32_t decl_count = 0;
++	const zend_op *last_decl = NULL;
++	for (uint32_t i = 0; i < oa->last; i++) {
++		const zend_op *op = &oa->opcodes[i];
++		switch (op->opcode) {
++			case ZEND_NOP:
++			case ZEND_EXT_NOP:
++			case ZEND_EXT_STMT:
++				break;
++			case ZEND_DECLARE_CLASS:
++			case ZEND_DECLARE_CLASS_DELAYED:
++				decl_count++;
++				last_decl = op;
++				break;
++			case ZEND_RETURN:
++				if (op->op1_type == IS_CONST) {
++					zval *rv = RT_CONSTANT(op, op->op1);
++					if (Z_TYPE_P(rv) != IS_LONG && Z_TYPE_P(rv) != IS_NULL && Z_TYPE_P(rv) != IS_TRUE) {
++						return false;
++					}
++				} else if (op->op1_type != IS_UNUSED) {
++					return false;
++				}
++				break;
++			default:
++				return false;
++		}
++	}
++	*trivially_linked_out = (decl_count == 0 && ps->num_early_bindings == 0);
++	*single_decl_op_out = (decl_count == 1) ? last_decl : NULL;
++	return true;
++}
++
++static zend_always_inline void accel_autobind_copy_classes(HashTable *target, const HashTable *source)
++{
++	const Bucket *p, *end;
++	bool notify = zend_observer_class_linked_observed;
++	zend_hash_extend(target, target->nNumUsed + source->nNumUsed, 0);
++	p = source->arData;
++	end = p + source->nNumUsed;
++	for (; p != end; p++) {
++		if (UNEXPECTED(zend_hash_find_known_hash(target, p->key) != NULL)) {
++			continue;
++		}
++		zend_class_entry *ce = Z_PTR(p->val);
++		_zend_hash_append_ptr_ex(target, p->key, ce, 1);
++		if ((ce->ce_flags & ZEND_ACC_LINKED) && ZSTR_VAL(p->key)[0]) {
++			if (ZSTR_HAS_CE_CACHE(ce->name)) {
++				ZSTR_SET_CE_CACHE_EX(ce->name, ce, 0);
++			}
++			if (UNEXPECTED(notify)) {
++				_zend_observer_class_linked_notify(ce, p->key);
++			}
++		}
++	}
++	target->nInternalPointer = 0;
++}
++
++static zend_always_inline zend_class_entry *accel_autobind_direct_bind_op(const zend_op *op)
++{
++	zval *lcname = RT_CONSTANT(op, op->op1);
++	if (EXPECTED(op->opcode == ZEND_DECLARE_CLASS_DELAYED)) {
++		zval *zv = zend_hash_find_known_hash(EG(class_table), Z_STR_P(lcname + 1));
++		if (EXPECTED(zv != NULL)) {
++			return zend_bind_class_in_slot(zv, lcname, Z_STR_P(RT_CONSTANT(op, op->op2)));
++		}
++		return NULL;
++	} else {
++		zend_string *lc_parent = (op->op2_type == IS_CONST) ? Z_STR_P(RT_CONSTANT(op, op->op2)) : NULL;
++		if (do_bind_class(lcname, lc_parent) == SUCCESS) {
++			zval *f = zend_hash_find_known_hash(EG(class_table), Z_STR_P(lcname));
++			return f ? Z_CE_P(f) : NULL;
++		}
++		return NULL;
++	}
++}
++
++static zend_class_entry *accel_autobind_fast(
++	zend_string *class_name, zend_string *lc_name,
++	zend_function *func, zend_object *obj, zend_class_entry *scope_ce, uint64_t prefix_sig)
++{
++	if (accel_autobind_enabled <= 0 || !accel_autobind_cache_inited) return NULL;
++	if (UNEXPECTED(!ZCG(accelerator_enabled) || file_cache_only
++		|| ZCSG(restart_in_progress) || ZCSG(restart_pending)
++		|| ZEND_OBSERVER_ENABLED)) {
++		return NULL;
++	}
++	accel_autobind_check_epoch(true);
++
++	HashTable *sub = accel_autobind_get_subtable(func, obj, prefix_sig);
++	if (!sub) {
++		accel_autobind_stat_misses++;
++		return NULL;
++	}
++
++	accel_autobind_entry *ent = zend_hash_find_ptr(sub, lc_name);
++	if (!ent || UNEXPECTED(ent->shm_epoch != accel_autobind_cache_epoch || ent->restart_time != accel_autobind_cache_restart_time)) {
++		accel_autobind_stat_misses++;
++		return NULL;
++	}
++
++	if (UNEXPECTED(accel_autobind_enabled == 2)) {
++		accel_autobind_stat_misses++;
++		return NULL;
++	}
++
++	zend_persistent_script *ps = ent->ps;
++	if (UNEXPECTED(ps->corrupted)) {
++		zend_hash_del(sub, lc_name);
++		accel_autobind_stat_invalidations++;
++		return NULL;
++	}
++
++	if (UNEXPECTED(ZCG(accel_directives).validate_timestamps)) {
++		if (ps->timestamp != 0 && (!ZCG(accel_directives).revalidate_freq || ps->dynamic_members.revalidate < ZCG(request_time))) {
++			zend_file_handle fh;
++			zend_stream_init_filename_ex(&fh, ps->script.filename);
++			fh.opened_path = ps->script.filename;
++			zend_result vr = validate_timestamp_and_record_ex(ps, &fh);
++			zend_destroy_file_handle(&fh);
++			if (vr == FAILURE) {
++				zend_hash_del(sub, lc_name);
++				accel_autobind_stat_invalidations++;
++				return NULL;
++			}
++		}
++	}
++
++	if (UNEXPECTED(ZCG(accel_directives).validate_permission)) {
++		if (check_persistent_script_access(ps)) {
++			zend_hash_del(sub, lc_name);
++			accel_autobind_stat_invalidations++;
++			return NULL;
++		}
++	}
++
++	if (UNEXPECTED(zend_hash_add_empty_element(&EG(included_files), ps->script.filename) == NULL)) {
++		accel_autobind_stat_misses++;
++		return NULL;
++	}
++
++	if (UNEXPECTED(ps->ping_auto_globals_mask & ~ZCG(auto_globals_mask))) {
++		zend_accel_set_auto_globals(ps->ping_auto_globals_mask & ~ZCG(auto_globals_mask));
++	}
++
++	if (UNEXPECTED(ZCSG(map_ptr_last) > CG(map_ptr_last))) {
++		zend_map_ptr_extend(ZCSG(map_ptr_last));
++	}
++
++	accel_autobind_stat_hits++;
++	if (ent->single_triv_ce) {
++		accel_autobind_stat_trivial++;
++		zend_class_entry *ce = ent->single_triv_ce;
++		if (EXPECTED(zend_hash_add_ptr(EG(class_table), ent->single_triv_key, ce) != NULL)) {
++			if (ZSTR_HAS_CE_CACHE(ce->name)) {
++				ZSTR_SET_CE_CACHE_EX(ce->name, ce, 0);
++			}
++			if (UNEXPECTED(zend_observer_class_linked_observed)) {
++				_zend_observer_class_linked_notify(ce, ent->single_triv_key);
++			}
++			if (EXPECTED(zend_string_equals(ent->single_triv_key, lc_name))) {
++				return ce;
++			}
++		}
++	} else if (ent->trivially_linked) {
++		accel_autobind_stat_trivial++;
++		accel_autobind_copy_classes(EG(class_table), &ps->script.class_table);
++	} else if (ent->single_decl_op) {
++		accel_autobind_stat_direct_link++;
++		accel_autobind_copy_classes(EG(class_table), &ps->script.class_table);
++		zend_class_entry *bound = accel_autobind_direct_bind_op(ent->single_decl_op);
++		if (UNEXPECTED(EG(exception))) {
++			return NULL;
++		}
++		if (EXPECTED(bound && (bound->ce_flags & ZEND_ACC_LINKED))) {
++			zval *lc_decl = RT_CONSTANT(ent->single_decl_op, ent->single_decl_op->op1);
++			if (EXPECTED(zend_string_equals(Z_STR_P(lc_decl), lc_name))) {
++				return bound;
++			}
++		}
++	} else {
++		accel_autobind_stat_direct_link++;
++		accel_autobind_copy_classes(EG(class_table), &ps->script.class_table);
++		const zend_op_array *oa = &ps->script.main_op_array;
++		for (uint32_t i = 0; i < oa->last; i++) {
++			const zend_op *op = &oa->opcodes[i];
++			if (op->opcode == ZEND_DECLARE_CLASS_DELAYED || op->opcode == ZEND_DECLARE_CLASS) {
++				accel_autobind_direct_bind_op(op);
++				if (UNEXPECTED(EG(exception))) {
++					return NULL;
++				}
++			}
++		}
++	}
++
++	zend_class_entry *ce = zend_hash_find_ptr(EG(class_table), lc_name);
++	if (UNEXPECTED(!ce || !(ce->ce_flags & ZEND_ACC_LINKED))) {
++		return NULL;
++	}
++	return ce;
++}
++
++static void accel_autobind_before(zend_function *func, zend_object *obj, uint64_t prefix_sig)
++{
++	if (accel_autobind_enabled <= 0) return;
++	if (accel_autobind_depth > 0 && accel_autobind_depth <= ACCEL_AUTOBIND_MAX_DEPTH) {
++		accel_autobind_frames[accel_autobind_depth - 1].nested_calls++;
++	}
++	if (accel_autobind_depth < ACCEL_AUTOBIND_MAX_DEPTH) {
++		accel_autobind_frame *fr = &accel_autobind_frames[accel_autobind_depth];
++		fr->ps = NULL;
++		fr->count = 0;
++		fr->nested_calls = 0;
++		fr->has_pre_sig = false;
++		fr->pre_sig = 0;
++		fr->pre_funcs = zend_hash_num_elements(EG(function_table));
++		fr->pre_consts = zend_hash_num_elements(EG(zend_constants));
++		fr->pre_sym = zend_hash_num_elements(&EG(symbol_table));
++		/* Fast O(1) reuse of signature already validated in accel_autobind_req_slots[] by accel_autobind_fast()! */
++		accel_autobind_req_slot *sl = accel_autobind_find_req_slot(func, obj, prefix_sig);
++		if (EXPECTED(sl != NULL)) {
++			fr->pre_sig = sl->sig;
++			fr->has_pre_sig = true;
++		} else if (accel_autobind_cache_inited && ZCG(accelerator_enabled) && !file_cache_only && !ZEND_OBSERVER_ENABLED) {
++			sl = accel_autobind_compute_sig_and_cache(func, obj, prefix_sig, &fr->pre_sig);
++			fr->has_pre_sig = (sl != NULL);
++		}
++	}
++	accel_autobind_depth++;
++}
++
++static void accel_autobind_after(
++	zend_string *class_name, zend_string *lc_name,
++	zend_function *func, zend_object *obj, zend_class_entry *scope_ce, uint64_t prefix_sig,
++	zend_class_entry *ce)
++{
++	if (accel_autobind_enabled <= 0) return;
++	if (accel_autobind_depth > 0) accel_autobind_depth--;
++	if (!accel_autobind_cache_inited || accel_autobind_depth >= ACCEL_AUTOBIND_MAX_DEPTH) return;
++	if (!ZCG(accelerator_enabled) || file_cache_only
++		|| ZCSG(restart_in_progress) || ZCSG(restart_pending)
++		|| ZEND_OBSERVER_ENABLED) return;
++
++	accel_autobind_frame *fr = &accel_autobind_frames[accel_autobind_depth];
++	if (!fr->has_pre_sig) return;
++
++	if (!ce) {
++		return;
++	}
++	if (fr->count != 1 || !fr->ps) return;
++	if (ce->type != ZEND_USER_CLASS || !ce->info.user.filename || !zend_string_equals(ce->info.user.filename, fr->ps->script.filename)) return;
++
++	bool triv = false;
++	const zend_op *single_decl = NULL;
++	if (!accel_autobind_is_pure_script(fr->ps, &triv, &single_decl)) return;
++
++	uint64_t sig = fr->pre_sig;
++	accel_autobind_req_slot *sl = accel_autobind_find_req_slot(func, obj, prefix_sig);
++	bool state_unchanged = (sl != NULL && accel_autobind_slot_guard_valid(sl, obj));
++	if (UNEXPECTED(!state_unchanged)) {
++		uint64_t post_sig = 0;
++		bool post_ok = accel_autobind_compute_sig_readonly(func, obj, prefix_sig, &post_sig);
++		state_unchanged = (post_ok && post_sig == fr->pre_sig);
++	}
++	bool globals_mutated = (fr->nested_calls == 0) && (
++		zend_hash_num_elements(EG(function_table)) != fr->pre_funcs
++		|| zend_hash_num_elements(EG(zend_constants)) != fr->pre_consts
++		|| zend_hash_num_elements(&EG(symbol_table)) != fr->pre_sym);
++	if (UNEXPECTED(!state_unchanged || globals_mutated)) {
++		if (fr->nested_calls == 0 && func && func->type == ZEND_USER_FUNCTION && func->op_array.opcodes && obj) {
++			zend_ulong key = accel_autobind_purity_key(func->op_array.opcodes, obj->ce);
++			accel_autobind_purity_info *neg = pecalloc(1, sizeof(accel_autobind_purity_info), 1);
++			neg->opcodes = func->op_array.opcodes;
++			neg->ce = obj->ce;
++			neg->pure = false;
++			zend_hash_index_update_ptr(&accel_autobind_purity_cache, key, neg);
++			accel_autobind_stat_impure++;
++			accel_autobind_reset_req_cache(true);
++		}
++		return;
++	}
++
++	accel_autobind_check_epoch(true);
++
++	if (!sl || !accel_autobind_slot_guard_valid(sl, obj)) {
++		sl = accel_autobind_compute_sig_and_cache(func, obj, prefix_sig, &sig);
++		if (!sl) return;
++	} else {
++		sig = sl->sig;
++	}
++
++	HashTable *sub = sl->sub;
++	if (!sub) {
++		if (zend_hash_num_elements(&accel_autobind_sig_caches) >= ACCEL_AUTOBIND_MAX_SIGS) {
++			return;
++		}
++		sub = pemalloc(sizeof(HashTable), 1);
++		zend_hash_init(sub, 128, NULL, accel_autobind_entry_dtor, 1);
++		zend_hash_index_update_ptr(&accel_autobind_sig_caches, (zend_ulong)sig, sub);
++		sl->sub = sub;
++	}
++	if (zend_hash_num_elements(sub) >= ACCEL_AUTOBIND_MAX_ENTRIES_PER_SIG && !zend_hash_exists(sub, lc_name)) {
++		return;
++	}
++
++	accel_autobind_entry *ent = pemalloc(sizeof(accel_autobind_entry), 1);
++	ent->ps = fr->ps;
++	ent->sig = sig;
++	ent->shm_epoch = accel_autobind_cache_epoch;
++	ent->restart_time = accel_autobind_cache_restart_time;
++	ent->trivially_linked = triv;
++	ent->single_decl_op = single_decl;
++	ent->single_triv_ce = NULL;
++	ent->single_triv_key = NULL;
++	if (triv && fr->ps->script.class_table.nNumUsed == 1) {
++		const Bucket *b = &fr->ps->script.class_table.arData[0];
++		zend_class_entry *pce = Z_PTR(b->val);
++		if ((pce->ce_flags & ZEND_ACC_LINKED) && b->key && ZSTR_VAL(b->key)[0]) {
++			ent->single_triv_ce = pce;
++			ent->single_triv_key = b->key;
++		}
++	}
++
++	zend_string *pkey = zend_string_init(ZSTR_VAL(lc_name), ZSTR_LEN(lc_name), 1);
++	zend_hash_update_ptr(sub, pkey, ent);
++	zend_string_release_ex(pkey, 1);
++	accel_autobind_stat_learns++;
+ }
++#endif /* !ZTS */
++
+ 
+ static zend_always_inline zend_inheritance_cache_entry* zend_accel_inheritance_cache_find(zend_inheritance_cache_entry *entry, zend_class_entry *ce, zend_class_entry *parent, zend_class_entry **traits_and_interfaces, bool *needs_autoload_ptr)
+ {
+@@ -2672,6 +4399,13 @@
+ 	}
+ 
+ 	/* PHP-5.4 and above return "double", but we use 1 sec precision */
++#ifndef ZTS
++	accel_autobind_depth = 0;
++	accel_autobind_reset_req_cache(false);
++	if (accel_autobind_enabled > 0 && accel_autobind_cache_inited && ZCG(accelerator_enabled) && !file_cache_only) {
++		accel_autobind_check_epoch(true);
++	}
++#endif
+ 	ZCG(auto_globals_mask) = 0;
+ 	ZCG(request_time) = (time_t)sapi_get_request_time();
+ 	ZCG(cache_opline) = NULL;
+@@ -2803,12 +4537,16 @@
+ 	return SUCCESS;
+ }
+ 
+-#ifdef HAVE_JIT
+ void accel_deactivate(void)
+ {
++#ifndef ZTS
++	accel_autobind_reset_req_cache(true);
++	accel_autobind_dump_stats();
++#endif
++#ifdef HAVE_JIT
+ 	zend_jit_deactivate();
+-}
+ #endif
++}
+ 
+ zend_result accel_post_deactivate(void)
+ {
+@@ -3393,6 +5131,17 @@
+ 	}
+ 
+ 	accel_startup_ok = true;
++#ifndef ZTS
++	php_snapshot_opcache_epoch_hook = accel_snapshot_epoch_cb;
++	php_snapshot_opcache_reset_req_hook = accel_snapshot_reset_req_cb;
++	php_snapshot_opcache_boot_script_hook = accel_snapshot_boot_script_cb;
++	accel_autobind_init();
++	if (accel_autobind_enabled > 0) {
++		php_spl_autoload_fast_hook = accel_autobind_fast;
++		php_spl_autoload_before_hook = accel_autobind_before;
++		php_spl_autoload_after_hook = accel_autobind_after;
++	}
++#endif
+ 
+ 	/* Override file_exists(), is_file() and is_readable() */
+ 	zend_accel_override_file_functions();
+@@ -3446,6 +5195,9 @@
+ 	zend_jit_shutdown();
+ #endif
+ 
++#ifndef ZTS
++	accel_autobind_shutdown();
++#endif
+ 	zend_accel_blacklist_shutdown(&accel_blacklist);
+ 
+ 	if (!ZCG(enabled) || !accel_startup_ok) {
+@@ -5090,11 +6842,7 @@
+ 	accel_startup,					   		/* startup */
+ 	NULL,									/* shutdown */
+ 	accel_activate,							/* per-script activation */
+-#ifdef HAVE_JIT
+ 	accel_deactivate,                       /* per-script deactivation */
+-#else
+-	NULL,									/* per-script deactivation */
+-#endif
+ 	NULL,									/* message handler */
+ 	NULL,									/* op_array handler */
+ 	NULL,									/* extended statement handler */
+--- a/ext/spl/php_spl.h	2026-12-04 03:31:10.718899609 +0700
++++ b/ext/spl/php_spl.h	2026-12-05 07:28:45.197775107 +0700
+@@ -32,4 +32,21 @@
+ 
+ PHPAPI zend_string *php_spl_object_hash(zend_object *obj);
+ 
++/* OPcache pure-class autoload fast-path hooks */
++typedef zend_class_entry *(*php_spl_autoload_fast_hook_t)(
++	zend_string *class_name, zend_string *lc_name,
++	zend_function *func, zend_object *obj, zend_class_entry *ce, uint64_t prefix_sig);
++typedef void (*php_spl_autoload_before_hook_t)(zend_function *func, zend_object *obj, uint64_t prefix_sig);
++typedef void (*php_spl_autoload_after_hook_t)(
++	zend_string *class_name, zend_string *lc_name,
++	zend_function *func, zend_object *obj, zend_class_entry *ce, uint64_t prefix_sig,
++	zend_class_entry *found_ce);
++
++extern PHPAPI php_spl_autoload_fast_hook_t php_spl_autoload_fast_hook;
++extern PHPAPI php_spl_autoload_before_hook_t php_spl_autoload_before_hook;
++extern PHPAPI php_spl_autoload_after_hook_t php_spl_autoload_after_hook;
++
++PHPAPI void php_spl_snapshot_get(HashTable **fns_out, zend_string **exts_out);
++PHPAPI void php_spl_snapshot_set(HashTable *fns, zend_string *exts);
++
+ #endif /* PHP_SPL_H */
+--- a/ext/spl/php_spl.c	2026-12-04 03:31:10.718899609 +0700
++++ b/ext/spl/php_spl.c	2026-12-04 23:23:49.210789949 +0700
+@@ -410,6 +410,17 @@
+ 		&& alfi1->closure == alfi2->closure;
+ }
+ 
++PHPAPI php_spl_autoload_fast_hook_t php_spl_autoload_fast_hook = NULL;
++PHPAPI php_spl_autoload_before_hook_t php_spl_autoload_before_hook = NULL;
++PHPAPI php_spl_autoload_after_hook_t php_spl_autoload_after_hook = NULL;
++
++static zend_always_inline uint64_t php_spl_autoload_mix_u64(uint64_t h, uint64_t v)
++{
++	h ^= v;
++	h *= UINT64_C(1099511628211);
++	return h;
++}
++
+ static zend_class_entry *spl_perform_autoload(zend_string *class_name, zend_string *lc_name) {
+ 	if (!spl_autoload_functions) {
+ 		return NULL;
+@@ -419,6 +430,7 @@
+ 	 * because autoloaders may be added/removed during autoloading. */
+ 	HashPosition pos;
+ 	zend_hash_internal_pointer_reset_ex(spl_autoload_functions, &pos);
++	uint64_t prefix_sig = UINT64_C(14695981039346656037);
+ 	while (1) {
+ 		autoload_func_info *alfi =
+ 			zend_hash_get_current_data_ptr_ex(spl_autoload_functions, &pos);
+@@ -426,6 +438,25 @@
+ 			break;
+ 		}
+ 
++		uintptr_t fn_id = (alfi->func_ptr->type == ZEND_USER_FUNCTION)
++			? (uintptr_t)alfi->func_ptr->op_array.opcodes
++			: (uintptr_t)alfi->func_ptr->internal_function.handler;
++		prefix_sig = php_spl_autoload_mix_u64(prefix_sig, fn_id);
++		if (alfi->ce && alfi->ce->name) {
++			prefix_sig = php_spl_autoload_mix_u64(prefix_sig, ZSTR_HASH(alfi->ce->name));
++		}
++
++		if (EXPECTED(php_spl_autoload_fast_hook != NULL)) {
++			zend_class_entry *fast_ce = php_spl_autoload_fast_hook(
++				class_name, lc_name, alfi->func_ptr, alfi->obj, alfi->ce, prefix_sig);
++			if (fast_ce) {
++				return fast_ce;
++			}
++			if (UNEXPECTED(EG(exception))) {
++				break;
++			}
++		}
++
+ 		zend_function *func = alfi->func_ptr;
+ 		if (UNEXPECTED(func->common.fn_flags & ZEND_ACC_CALL_VIA_TRAMPOLINE)) {
+ 			func = emalloc(sizeof(zend_op_array));
+@@ -433,20 +464,33 @@
+ 			zend_string_addref(func->op_array.function_name);
+ 		}
+ 
++		if (EXPECTED(php_spl_autoload_before_hook != NULL)) {
++			php_spl_autoload_before_hook(alfi->func_ptr, alfi->obj, prefix_sig);
++		}
++
+ 		zval param;
+ 		ZVAL_STR(&param, class_name);
+ 		zend_call_known_function(func, alfi->obj, alfi->ce, NULL, 1, &param, NULL);
++
++		zend_class_entry *found_ce = NULL;
++		if (!EG(exception)) {
++			if (ZSTR_HAS_CE_CACHE(class_name) && ZSTR_GET_CE_CACHE(class_name)) {
++				found_ce = (zend_class_entry*)ZSTR_GET_CE_CACHE(class_name);
++			} else {
++				found_ce = zend_hash_find_ptr(EG(class_table), lc_name);
++			}
++		}
++
++		if (EXPECTED(php_spl_autoload_after_hook != NULL)) {
++			php_spl_autoload_after_hook(
++				class_name, lc_name, alfi->func_ptr, alfi->obj, alfi->ce, prefix_sig, found_ce);
++		}
++
+ 		if (EG(exception)) {
+ 			break;
+ 		}
+-
+-		if (ZSTR_HAS_CE_CACHE(class_name) &&  ZSTR_GET_CE_CACHE(class_name)) {
+-			return (zend_class_entry*)ZSTR_GET_CE_CACHE(class_name);
+-		} else {
+-			zend_class_entry *ce = zend_hash_find_ptr(EG(class_table), lc_name);
+-			if (ce) {
+-				return ce;
+-			}
++		if (found_ce) {
++			return found_ce;
+ 		}
+ 
+ 		zend_hash_move_forward_ex(spl_autoload_functions, &pos);
+@@ -729,6 +773,18 @@
+ }
+ /* }}} */
+ 
++PHPAPI void php_spl_snapshot_get(HashTable **fns_out, zend_string **exts_out)
++{
++	*fns_out = spl_autoload_functions;
++	*exts_out = spl_autoload_extensions;
++}
++
++PHPAPI void php_spl_snapshot_set(HashTable *fns, zend_string *exts)
++{
++	spl_autoload_functions = fns;
++	spl_autoload_extensions = exts;
++}
++
+ PHP_RINIT_FUNCTION(spl) /* {{{ */
+ {
+ 	spl_autoload_extensions = NULL;
+--- a/ext/pdo_mysql/php_pdo_mysql_int.h	2026-12-04 03:31:10.587898422 +0700
++++ b/ext/pdo_mysql/php_pdo_mysql_int.h	2026-12-04 23:23:49.253790339 +0700
+@@ -67,6 +67,7 @@
+ #endif
+ 
+ ZEND_BEGIN_MODULE_GLOBALS(pdo_mysql)
++	bool           persistent_reset;
+ #ifndef PHP_WIN32
+ 	char          *default_socket;
+ #endif
+@@ -111,6 +112,8 @@
+ 	zend_ulong max_buffer_size;
+ #endif
+ 
++	bool reset_ok;
++	time_t last_reset_time;
+ 	pdo_mysql_error_info einfo;
+ } pdo_mysql_db_handle;
+ 
+--- a/ext/pdo_mysql/pdo_mysql.c	2026-12-04 03:31:10.587898422 +0700
++++ b/ext/pdo_mysql/pdo_mysql.c	2026-12-04 23:23:49.254790348 +0700
+@@ -101,6 +101,7 @@
+ 
+ /* {{{ PHP_INI_BEGIN */
+ PHP_INI_BEGIN()
++	STD_PHP_INI_BOOLEAN("pdo_mysql.persistent_reset", "0", PHP_INI_SYSTEM, OnUpdateBool, persistent_reset, zend_pdo_mysql_globals, pdo_mysql_globals)
+ #ifndef PHP_WIN32
+ 	STD_PHP_INI_ENTRY("pdo_mysql.default_socket", PDO_MYSQL_UNIX_ADDR, PHP_INI_SYSTEM, OnUpdateStringUnempty, default_socket, zend_pdo_mysql_globals, pdo_mysql_globals)
+ #endif
+--- a/ext/pdo_mysql/mysql_driver.c	2026-12-04 03:31:10.586898413 +0700
++++ b/ext/pdo_mysql/mysql_driver.c	2026-12-04 23:23:49.257790375 +0700
+@@ -599,6 +599,35 @@
+ }
+ /* }}} */
+ 
++#ifdef PDO_USE_MYSQLND
++#ifndef PHP_WIN32
++#include <poll.h>
++#endif
++
++/* Send COM_RESET_CONNECTION (0x1f) to wipe @user_vars, TEMPORARY TABLEs, open txns/locks,
++ * session vars, prepared statements, and LAST_INSERT_ID() for strict shared-nothing isolation. */
++static enum_func_status pdo_mysql_send_reset_connection(MYSQLND_CONN_DATA *conn)
++{
++	if (!conn || !conn->payload_decoder_factory || conn->state.state != CONN_READY) {
++		return FAIL;
++	}
++	enum_func_status ret = conn->payload_decoder_factory->m.send_command(
++		conn->payload_decoder_factory, COM_RESET_CONNECTION, NULL, 0, TRUE,
++		&conn->state, conn->error_info, conn->upsert_status, conn->stats,
++		conn->m->send_close, conn);
++	if (PASS == ret) {
++		ret = conn->payload_decoder_factory->m.send_command_handle_response(
++			conn->payload_decoder_factory, PROT_OK_PACKET, TRUE, COM_RESET_CONNECTION, TRUE,
++			conn->error_info, conn->upsert_status, &conn->last_message);
++	}
++	if (PASS == ret && conn->upsert_status) {
++		conn->upsert_status->affected_rows = 0;
++		conn->upsert_status->last_insert_id = 0;
++	}
++	return ret;
++}
++#endif
++
+ /* {{{ pdo_mysql_check_liveness */
+ static zend_result pdo_mysql_check_liveness(pdo_dbh_t *dbh)
+ {
+@@ -607,6 +636,33 @@
+ 	PDO_DBG_ENTER("pdo_mysql_check_liveness");
+ 	PDO_DBG_INF_FMT("dbh=%p", dbh);
+ 
++#ifdef PDO_USE_MYSQLND
++	if (dbh->is_persistent && PDO_MYSQL_G(persistent_reset) && dbh->refcount == 1 && H->server && H->server->data) {
++		MYSQLND_CONN_DATA *conn = H->server->data;
++#ifndef PHP_WIN32
++		if (H->reset_ok && (time(NULL) - H->last_reset_time) <= 2 && conn->vio && conn->vio->data) {
++			php_stream *netstream = conn->vio->data->m.get_stream(conn->vio);
++			int fd = -1;
++			if (netstream && php_stream_cast(netstream, PHP_STREAM_AS_FD_FOR_SELECT | PHP_STREAM_CAST_INTERNAL, (void *)&fd, 1) == SUCCESS && fd >= 0) {
++				struct pollfd pfd;
++				pfd.fd = fd;
++				pfd.events = POLLIN | POLLERR | POLLHUP;
++				pfd.revents = 0;
++				if (poll(&pfd, 1, 0) == 0) {
++					H->reset_ok = false;
++					PDO_DBG_RETURN(SUCCESS);
++				}
++			}
++		}
++#endif
++		H->reset_ok = false;
++		if (PASS == pdo_mysql_send_reset_connection(conn)) {
++			PDO_DBG_RETURN(SUCCESS);
++		}
++		PDO_DBG_RETURN(FAILURE);
++	}
++#endif
++
+ 	if (mysql_ping(H->server)) {
+ 		PDO_DBG_RETURN(FAILURE);
+ 	}
+@@ -623,6 +679,14 @@
+ #ifdef PDO_USE_MYSQLND
+ 	pdo_mysql_db_handle *H = (pdo_mysql_db_handle *)dbh->driver_data;
+ 	if (H->server) {
++		if (dbh->is_persistent && PDO_MYSQL_G(persistent_reset) && H->server->data) {
++			if (PASS == pdo_mysql_send_reset_connection(H->server->data)) {
++				H->reset_ok = true;
++				H->last_reset_time = time(NULL);
++			} else {
++				H->reset_ok = false;
++			}
++		}
+ 		mysqlnd_end_psession(H->server);
+ 	}
+ #endif
+--- a/ext/mysqli/php_mysqli_structs.h	2026-12-04 03:31:10.476897417 +0700
++++ b/ext/mysqli/php_mysqli_structs.h	2026-12-04 23:23:49.258790384 +0700
+@@ -105,8 +105,12 @@
+ 
+ typedef struct {
+ 	zend_ptr_stack free_links;
++	bool reset_ok;
++	time_t last_reset_time;
+ } mysqli_plist_entry;
+ 
++enum_func_status php_mysqli_send_reset_connection(MYSQLND_CONN_DATA *conn);
++
+ #ifdef PHP_WIN32
+ #define PHP_MYSQLI_API __declspec(dllexport)
+ #ifndef L64
+@@ -253,6 +257,7 @@
+ 	char				*error_msg;
+ 	zend_long			report_mode;
+ 	bool 				rollback_on_cached_plink;
++	bool 				persistent_reset;
+ ZEND_END_MODULE_GLOBALS(mysqli)
+ 
+ #define MyG(v) ZEND_MODULE_GLOBALS_ACCESSOR(mysqli, v)
+--- a/ext/mysqli/mysqli.c	2026-12-04 03:31:10.476897417 +0700
++++ b/ext/mysqli/mysqli.c	2026-12-04 23:23:49.261790412 +0700
+@@ -430,6 +430,7 @@
+ 	STD_PHP_INI_ENTRY_EX("mysqli.max_persistent",		"-1",	PHP_INI_SYSTEM,		OnUpdateLong,		max_persistent,		zend_mysqli_globals,		mysqli_globals,	display_link_numbers)
+ 	STD_PHP_INI_BOOLEAN("mysqli.allow_persistent",		"1",	PHP_INI_SYSTEM,		OnUpdateBool,		allow_persistent,	zend_mysqli_globals,		mysqli_globals)
+ 	STD_PHP_INI_BOOLEAN("mysqli.rollback_on_cached_plink",	"0",PHP_INI_SYSTEM,		OnUpdateBool,		rollback_on_cached_plink,	zend_mysqli_globals,		mysqli_globals)
++	STD_PHP_INI_BOOLEAN("mysqli.persistent_reset",	"0",PHP_INI_SYSTEM,		OnUpdateBool,		persistent_reset,	zend_mysqli_globals,		mysqli_globals)
+ 	STD_PHP_INI_ENTRY("mysqli.default_host",			NULL,	PHP_INI_ALL,		OnUpdateString,		default_host,		zend_mysqli_globals,		mysqli_globals)
+ 	STD_PHP_INI_ENTRY("mysqli.default_user",			NULL,	PHP_INI_ALL,		OnUpdateString,		default_user,		zend_mysqli_globals,		mysqli_globals)
+ 	STD_PHP_INI_ENTRY("mysqli.default_pw",				NULL,	PHP_INI_ALL,		OnUpdateString,		default_pw,			zend_mysqli_globals,		mysqli_globals)
+--- a/ext/mysqli/mysqli_api.c	2026-12-04 03:31:10.476897417 +0700
++++ b/ext/mysqli/mysqli_api.c	2026-12-04 23:23:49.266790457 +0700
+@@ -230,6 +230,33 @@
+ }
+ /* }}} */
+ 
++#ifndef PHP_WIN32
++#include <poll.h>
++#endif
++
++/* Send COM_RESET_CONNECTION (0x1f) to wipe @user_vars, TEMPORARY TABLEs, open txns/locks,
++ * session vars, prepared statements, and LAST_INSERT_ID() for strict shared-nothing isolation. */
++enum_func_status php_mysqli_send_reset_connection(MYSQLND_CONN_DATA *conn)
++{
++	if (!conn || !conn->payload_decoder_factory || conn->state.state != CONN_READY) {
++		return FAIL;
++	}
++	enum_func_status ret = conn->payload_decoder_factory->m.send_command(
++		conn->payload_decoder_factory, COM_RESET_CONNECTION, NULL, 0, TRUE,
++		&conn->state, conn->error_info, conn->upsert_status, conn->stats,
++		conn->m->send_close, conn);
++	if (PASS == ret) {
++		ret = conn->payload_decoder_factory->m.send_command_handle_response(
++			conn->payload_decoder_factory, PROT_OK_PACKET, TRUE, COM_RESET_CONNECTION, TRUE,
++			conn->error_info, conn->upsert_status, &conn->last_message);
++	}
++	if (PASS == ret && conn->upsert_status) {
++		conn->upsert_status->affected_rows = 0;
++		conn->upsert_status->last_insert_id = 0;
++	}
++	return ret;
++}
++
+ /* {{{ php_mysqli_close */
+ void php_mysqli_close(MY_MYSQL * mysql, int close_type, int resource_status)
+ {
+@@ -244,15 +271,31 @@
+ 		if ((le = zend_hash_find_ptr(&EG(persistent_list), mysql->hash_key)) != NULL) {
+ 			if (le->type == php_le_pmysqli()) {
+ 				mysqli_plist_entry *plist = (mysqli_plist_entry *) le->ptr;
+-				mysqlnd_end_psession(mysql->mysql);
+-
+-				if (MyG(rollback_on_cached_plink) &&
+-					FAIL == mysqlnd_rollback(mysql->mysql, TRANS_COR_NO_OPT, NULL))
+-				{
+-					mysqli_close(mysql->mysql, close_type);
++				if (MyG(persistent_reset)) {
++					enum_func_status reset_ret = (mysql->mysql && mysql->mysql->data)
++						? php_mysqli_send_reset_connection(mysql->mysql->data)
++						: FAIL;
++					mysqlnd_end_psession(mysql->mysql);
++					if (FAIL == reset_ret) {
++						plist->reset_ok = false;
++						mysqli_close(mysql->mysql, close_type);
++					} else {
++						zend_ptr_stack_push(&plist->free_links, mysql->mysql);
++						MyG(num_inactive_persistent)++;
++						plist->reset_ok = true;
++						plist->last_reset_time = time(NULL);
++					}
+ 				} else {
+-					zend_ptr_stack_push(&plist->free_links, mysql->mysql);
+-					MyG(num_inactive_persistent)++;
++					mysqlnd_end_psession(mysql->mysql);
++
++					if (MyG(rollback_on_cached_plink) &&
++						FAIL == mysqlnd_rollback(mysql->mysql, TRANS_COR_NO_OPT, NULL))
++					{
++						mysqli_close(mysql->mysql, close_type);
++					} else {
++						zend_ptr_stack_push(&plist->free_links, mysql->mysql);
++						MyG(num_inactive_persistent)++;
++					}
+ 				}
+ 				MyG(num_active_persistent)--;
+ 			}
+--- a/ext/mysqli/mysqli_nonapi.c	2026-12-04 03:31:10.476897417 +0700
++++ b/ext/mysqli/mysqli_nonapi.c	2026-12-04 23:23:49.269790484 +0700
+@@ -24,6 +24,9 @@
+ 
+ #include "php.h"
+ #include "zend_smart_str.h"
++#ifndef PHP_WIN32
++#include <poll.h>
++#endif
+ #include "php_mysqli_structs.h"
+ #include "mysqli_priv.h"
+ #define ERROR_ARG_POS(arg_num) (hasThis() ? (arg_num-1) : (arg_num))
+@@ -169,11 +172,37 @@
+ 							MyG(num_inactive_persistent)--;
+ 							/* reset variables */
+ 
++							bool reused_ok = false;
++							if (MyG(persistent_reset) && mysql->mysql && mysql->mysql->data) {
++								MYSQLND_CONN_DATA *conn = mysql->mysql->data;
++#ifndef PHP_WIN32
++								if (plist->reset_ok && (time(NULL) - plist->last_reset_time) <= 2 && conn->vio && conn->vio->data) {
++									php_stream *netstream = conn->vio->data->m.get_stream(conn->vio);
++									int fd = -1;
++									if (netstream && php_stream_cast(netstream, PHP_STREAM_AS_FD_FOR_SELECT | PHP_STREAM_CAST_INTERNAL, (void *)&fd, 1) == SUCCESS && fd >= 0) {
++										struct pollfd pfd;
++										pfd.fd = fd;
++										pfd.events = POLLIN | POLLERR | POLLHUP;
++										pfd.revents = 0;
++										if (poll(&pfd, 1, 0) == 0) {
++											plist->reset_ok = false;
++											reused_ok = true;
++										}
++									}
++								}
++#endif
++								if (!reused_ok) {
++									plist->reset_ok = false;
++									reused_ok = (PASS == php_mysqli_send_reset_connection(conn));
++								}
++							} else {
+ #ifndef MYSQLI_NO_CHANGE_USER_ON_PCONNECT
+-							if (!mysqli_change_user_silent(mysql->mysql, username, passwd, dbname, passwd_len)) {
++								reused_ok = !mysqli_change_user_silent(mysql->mysql, username, passwd, dbname, passwd_len);
+ #else
+-							if (!mysql_ping(mysql->mysql)) {
++								reused_ok = !mysql_ping(mysql->mysql);
+ #endif
++							}
++							if (reused_ok) {
+ 								mysqlnd_restart_psession(mysql->mysql);
+ 								MyG(num_active_persistent)++;
+ 
+--- a/main/php_main.h	2026-12-04 03:31:10.934901566 +0700
++++ b/main/php_main.h	2026-12-05 07:28:45.197775107 +0700
+@@ -44,6 +44,16 @@
+ 
+ PHPAPI zend_result php_request_startup(void);
+ PHPAPI void php_request_shutdown(void *dummy);
++PHPAPI zend_result php_snapshot_request_startup(const char *boot_script);
++PHPAPI void php_snapshot_request_shutdown(void);
++PHPAPI void php_snapshot_worker_shutdown(void);
++PHPAPI bool php_snapshot_is_active(void);
++typedef uint64_t (*php_snap_opcache_epoch_fn_t)(void);
++typedef void (*php_snap_opcache_reset_req_fn_t)(bool release_refs);
++typedef const char *(*php_snap_opcache_boot_script_fn_t)(void);
++extern PHPAPI php_snap_opcache_epoch_fn_t php_snapshot_opcache_epoch_hook;
++extern PHPAPI php_snap_opcache_reset_req_fn_t php_snapshot_opcache_reset_req_hook;
++extern PHPAPI php_snap_opcache_boot_script_fn_t php_snapshot_opcache_boot_script_hook;
+ PHPAPI zend_result php_module_startup(sapi_module_struct *sf, zend_module_entry *additional_module);
+ PHPAPI void php_module_shutdown(void);
+ PHPAPI int php_module_shutdown_wrapper(sapi_module_struct *sapi_globals);
+--- a/main/main.c	2026-12-04 03:31:10.933901557 +0700
++++ b/main/main.c	2026-12-04 23:23:49.247790285 +0700
+@@ -2808,3 +2808,5 @@
+ }
+ /* }}} */
+ #endif
++
++#include "php_snapshot.h"
+--- /dev/null	2026-11-27 22:16:13.711199071 +0700
++++ b/main/php_snapshot.h	2026-12-05 11:14:04.188025091 +0700
+@@ -0,0 +1,921 @@
++
++#include "ext/spl/php_spl.h"
++#include "ext/standard/basic_functions.h"
++#include "Zend/zend_max_execution_timer.h"
++#include "Zend/zend_stream.h"
++#include "Zend/zend_observer.h"
++#include "Zend/zend_map_ptr.h"
++#include "Zend/zend_closures.h"
++#include "Zend/zend_enum.h"
++#include "Zend/zend_lazy_objects.h"
++#include "Zend/zend_weakrefs.h"
++#include "ext/standard/file.h"
++#include "ext/spl/spl_array.h"
++#include "ext/spl/spl_observer.h"
++#include "ext/reflection/php_reflection.h"
++
++extern PHPAPI zend_class_entry *reflection_union_type_ptr;
++extern PHPAPI zend_class_entry *reflection_intersection_type_ptr;
++extern PHPAPI zend_class_entry *reflection_class_constant_ptr;
++#include "Zend/zend_language_scanner.h"
++#include <sys/stat.h>
++
++PHPAPI php_snap_opcache_epoch_fn_t php_snapshot_opcache_epoch_hook = NULL;
++PHPAPI php_snap_opcache_reset_req_fn_t php_snapshot_opcache_reset_req_hook = NULL;
++PHPAPI php_snap_opcache_boot_script_fn_t php_snapshot_opcache_boot_script_hook = NULL;
++
++#ifdef ZTS
++/* Pre-booted request snapshot requires NTS single-threaded FPM workers. */
++PHPAPI bool php_snapshot_is_active(void) { return false; }
++PHPAPI zend_result php_snapshot_request_startup(const char *boot_script) { (void)boot_script; return php_request_startup(); }
++PHPAPI void php_snapshot_request_shutdown(void) { php_request_shutdown(NULL); }
++PHPAPI void php_snapshot_worker_shutdown(void) {}
++#else
++
++typedef struct _php_engine_snapshot {
++	bool active;
++	bool prepared_failed;
++	char boot_script[MAXPATHLEN];
++	time_t boot_mtime;
++	uint64_t opcache_epoch;
++
++	zend_mm_snapshot mm;
++	void **map_ptr_dyn;
++	size_t map_ptr_last;
++
++	zend_executor_globals eg_snap;
++	zend_php_scanner_globals scng_snap;
++	zend_arena *cg_arena_snap;
++	zend_stack cg_loop_var_stack_snap;
++	zend_stack cg_delayed_oplines_stack_snap;
++	zend_stack cg_short_circuiting_opnums_snap;
++	zend_llist cg_open_files_snap;
++	zend_file_context cg_file_context_snap;
++	HashTable *spl_fns_snap;
++	zend_string *spl_exts_snap;
++	HashTable *bg_shutdown_fns_snap;
++
++	HashTable class_keys_ht;
++	HashTable func_keys_ht;
++	HashTable const_keys_ht;
++	bool keys_hts_inited;
++
++	/* Telemetry */
++	uint64_t stat_captures;
++	uint64_t stat_restores;
++	uint64_t stat_restore_ns;
++	uint64_t stat_teardown_ns;
++	uint64_t stat_post_objs_freed;
++	uint64_t stat_post_res_closed;
++} php_engine_snapshot;
++
++static php_engine_snapshot g_php_snapshot;
++static bool g_php_snapshot_in_request = false;
++static bool g_php_snapshot_heap_clean = false;
++
++/* Clean post-MINIT internal tables saved once before any user/SHM entries exist.
++ * Allows SHM-safe reset after cross-worker opcache_reset() without dereferencing wiped SHM! */
++static HashTable g_php_snapshot_base_classes;
++static HashTable g_php_snapshot_base_funcs;
++static HashTable g_php_snapshot_base_consts;
++static bool g_php_snapshot_base_saved = false;
++
++static inline uint64_t php_snapshot_now_ns(void)
++{
++	struct timespec ts;
++	clock_gettime(CLOCK_MONOTONIC, &ts);
++	return (uint64_t)ts.tv_sec * UINT64_C(1000000000) + (uint64_t)ts.tv_nsec;
++}
++
++static inline bool php_snapshot_bit_get(const uint8_t *bm, uint32_t idx)
++{
++	return bm && ((bm[idx >> 3] & (1u << (idx & 7))) != 0);
++}
++
++static inline void php_snapshot_bit_set(uint8_t *bm, uint32_t idx)
++{
++	bm[idx >> 3] |= (uint8_t)(1u << (idx & 7));
++}
++
++static void php_snapshot_dump_stat(void)
++{
++	const char *sf = getenv("PAB_SNAPSHOT_STAT");
++	if (!sf || !*sf) return;
++	FILE *f = fopen(sf, "w");
++	if (!f) return;
++	double avg_rest = g_php_snapshot.stat_restores ? ((double)g_php_snapshot.stat_restore_ns / g_php_snapshot.stat_restores / 1000.0) : 0.0;
++	double avg_tear = g_php_snapshot.stat_restores ? ((double)g_php_snapshot.stat_teardown_ns / g_php_snapshot.stat_restores / 1000.0) : 0.0;
++	fprintf(f, "active=%d captures=%lu restores=%lu snap_chunks=%d snap_pages=%u snap_kib=%u map_ptr_slots=%zu obj_top=%u avg_restore_us=%.1f avg_teardown_us=%.1f post_objs_freed=%lu post_res_closed=%lu\n",
++		(int)g_php_snapshot.active,
++		(unsigned long)g_php_snapshot.stat_captures,
++		(unsigned long)g_php_snapshot.stat_restores,
++		g_php_snapshot.mm.chunks_count,
++		g_php_snapshot.mm.total_saved_pages,
++		g_php_snapshot.mm.total_saved_pages * 4,
++		g_php_snapshot.map_ptr_last,
++		g_php_snapshot.eg_snap.objects_store.top,
++		avg_rest, avg_tear,
++		(unsigned long)g_php_snapshot.stat_post_objs_freed,
++		(unsigned long)g_php_snapshot.stat_post_res_closed);
++	fclose(f);
++}
++
++static void php_snapshot_free_buffers(void)
++{
++	zend_mm_snapshot_free(&g_php_snapshot.mm);
++	if (g_php_snapshot.map_ptr_dyn) { free(g_php_snapshot.map_ptr_dyn); g_php_snapshot.map_ptr_dyn = NULL; }
++	if (g_php_snapshot.keys_hts_inited) {
++		zend_hash_destroy(&g_php_snapshot.class_keys_ht);
++		zend_hash_destroy(&g_php_snapshot.func_keys_ht);
++		zend_hash_destroy(&g_php_snapshot.const_keys_ht);
++		g_php_snapshot.keys_hts_inited = false;
++	}
++	g_php_snapshot.active = false;
++}
++
++static void php_snapshot_capture_ht_keys(HashTable *dst, const HashTable *src)
++{
++	zend_hash_init(dst, zend_hash_num_elements(src) + 16, NULL, NULL, 1);
++	Bucket *p = src->arData;
++	Bucket *end = p + src->nNumUsed;
++	for (; p < end; p++) {
++		if (Z_TYPE(p->val) != IS_UNDEF && p->key) {
++			zend_string *pk = zend_string_init(ZSTR_VAL(p->key), ZSTR_LEN(p->key), 1);
++			zend_hash_update_ptr(dst, pk, Z_PTR(p->val));
++			zend_string_release_ex(pk, 1);
++		}
++	}
++}
++
++static void php_snapshot_prune_ht(HashTable *ht, const HashTable *snap_keys, bool is_class_table)
++{
++	for (uint32_t i = ht->nNumUsed; i > 0; ) {
++		i--;
++		Bucket *b = &ht->arData[i];
++		if (Z_TYPE(b->val) == IS_UNDEF) continue;
++		void *snap_ptr = b->key ? zend_hash_find_ptr(snap_keys, b->key) : NULL;
++		if (!snap_ptr) {
++			zend_hash_del_bucket(ht, b);
++		} else if (is_class_table && Z_PTR(b->val) != snap_ptr) {
++			/* An unlinked RTD/anonymous class bucket was linked in-place during the request:
++			 * restore it back to its exact unlinked snapshot zend_class_entry*! */
++			zval old_val = b->val;
++			Z_PTR(b->val) = snap_ptr;
++			if (ht->pDestructor) {
++				ht->pDestructor(&old_val);
++			}
++		}
++	}
++}
++
++static void php_snapshot_save_base_tables(void)
++{
++	if (g_php_snapshot_base_saved) return;
++	php_snapshot_capture_ht_keys(&g_php_snapshot_base_classes, EG(class_table));
++	php_snapshot_capture_ht_keys(&g_php_snapshot_base_funcs, EG(function_table));
++	php_snapshot_capture_ht_keys(&g_php_snapshot_base_consts, EG(zend_constants));
++	g_php_snapshot_base_saved = true;
++}
++
++static void php_snapshot_restore_ht_base(HashTable *ht, const HashTable *base)
++{
++	/* Reset table header WITHOUT calling destructors or zend_string_release on potentially wiped OPcache SHM pointers!
++	 * All user entries lived in OPcache SHM (wiped by restart) or zend_mm_heap (freed by shutdown_memory_manager). */
++	if (HT_IS_INITIALIZED(ht)) {
++		ht->nNumUsed = 0;
++		ht->nNumOfElements = 0;
++		ht->nNextFreeElement = 0;
++		ht->nInternalPointer = 0;
++		HT_HASH_RESET(ht);
++	}
++	Bucket *p = base->arData;
++	Bucket *end = p + base->nNumUsed;
++	for (; p < end; p++) {
++		if (Z_TYPE(p->val) != IS_UNDEF && p->key) {
++			zend_string *pk = zend_string_init(ZSTR_VAL(p->key), ZSTR_LEN(p->key), 1);
++			zend_hash_update_ptr(ht, pk, Z_PTR(p->val));
++			zend_string_release_ex(pk, 1);
++		}
++	}
++}
++
++static void php_snapshot_purge_user_tables(void)
++{
++	if (g_php_snapshot_base_saved) {
++		php_snapshot_restore_ht_base(EG(class_table), &g_php_snapshot_base_classes);
++		php_snapshot_restore_ht_base(EG(function_table), &g_php_snapshot_base_funcs);
++		php_snapshot_restore_ht_base(EG(zend_constants), &g_php_snapshot_base_consts);
++		return;
++	}
++	/* Fallback if base tables were never captured */
++	for (uint32_t i = EG(class_table)->nNumUsed; i > 0; ) {
++		i--;
++		Bucket *b = &EG(class_table)->arData[i];
++		if (Z_TYPE(b->val) == IS_PTR) {
++			zend_class_entry *ce = (zend_class_entry *)Z_PTR(b->val);
++			if (ce->type != ZEND_INTERNAL_CLASS) {
++				zend_hash_del_bucket(EG(class_table), b);
++			}
++		}
++	}
++	for (uint32_t i = EG(function_table)->nNumUsed; i > 0; ) {
++		i--;
++		Bucket *b = &EG(function_table)->arData[i];
++		if (Z_TYPE(b->val) == IS_PTR) {
++			zend_function *fn = (zend_function *)Z_PTR(b->val);
++			if (fn->type != ZEND_INTERNAL_FUNCTION) {
++				zend_hash_del_bucket(EG(function_table), b);
++			}
++		}
++	}
++	for (uint32_t i = EG(zend_constants)->nNumUsed; i > 0; ) {
++		i--;
++		Bucket *b = &EG(zend_constants)->arData[i];
++		if (Z_TYPE(b->val) == IS_PTR) {
++			zend_constant *c = (zend_constant *)Z_PTR(b->val);
++			if (!(ZEND_CONSTANT_FLAGS(c) & CONST_PERSISTENT)) {
++				zend_hash_del_bucket(EG(zend_constants), b);
++			}
++		}
++	}
++}
++
++static bool php_snapshot_is_safe_object(const zend_object *obj)
++{
++	if (!obj || !obj->handlers || !obj->ce) {
++		return false;
++	}
++	/* Pure userland PHP objects (including PHP 8.4 lazy ghosts/proxies, whose EG(lazy_objects_store)
++	 * metadata is emalloc-allocated inside zend_mm_heap) and stdClass using &std_object_handlers. */
++	if (obj->handlers == &std_object_handlers || obj->handlers == &zend_enum_object_handlers) {
++		return true;
++	}
++	/* Closures and WeakReference live entirely in zend_mm_heap (with SHM opcodes). */
++	if (obj->ce == zend_ce_closure || obj->ce == zend_ce_weakref) {
++		return true;
++	}
++	/* Audited internal WeakMap class (exact class entry pointer resolved from CG(class_table)). */
++	zend_class_entry *wm_ce = zend_hash_str_find_ptr(CG(class_table), "weakmap", sizeof("weakmap") - 1);
++	if (wm_ce && wm_ce->type == ZEND_INTERNAL_CLASS && obj->ce == wm_ce && obj->handlers == wm_ce->default_object_handlers) {
++		return true;
++	}
++	/* Audited zend_mm_heap-backed SPL containers (exact base class entries & handlers). */
++	zend_class_entry *spl_bases[] = { spl_ce_ArrayIterator, spl_ce_ArrayObject, spl_ce_SplObjectStorage };
++	for (size_t i = 0; i < sizeof(spl_bases) / sizeof(spl_bases[0]); i++) {
++		if (spl_bases[i] && instanceof_function(obj->ce, spl_bases[i]) && obj->handlers == spl_bases[i]->default_object_handlers) {
++			return true;
++		}
++	}
++	/* Audited zend_mm_heap-backed Reflection classes only (explicitly excludes ReflectionFiber/Generator/LazyObject). */
++	zend_class_entry *refl_allowed[] = {
++		reflection_class_ptr,
++		reflection_object_ptr,
++		reflection_method_ptr,
++		reflection_function_ptr,
++		reflection_parameter_ptr,
++		reflection_property_ptr,
++		reflection_named_type_ptr,
++		reflection_union_type_ptr,
++		reflection_intersection_type_ptr,
++		reflection_attribute_ptr,
++		reflection_enum_ptr,
++		reflection_enum_unit_case_ptr,
++		reflection_enum_backed_case_ptr,
++		reflection_class_constant_ptr,
++	};
++	for (size_t i = 0; i < sizeof(refl_allowed) / sizeof(refl_allowed[0]); i++) {
++		if (refl_allowed[i] && obj->ce == refl_allowed[i] && obj->handlers == refl_allowed[i]->default_object_handlers) {
++			return true;
++		}
++	}
++	return false;
++}
++
++static bool php_snapshot_verify_and_capture(const char *boot_script, time_t boot_mtime)
++{
++#ifdef ZTS
++	/* Pre-booted request snapshot requires NTS single-threaded FPM workers. */
++	return false;
++#endif
++	if (EG(exception) || CG(unclean_shutdown) || EG(current_execute_data) != NULL) {
++		return false;
++	}
++
++	/* Collect any cycles and reset GC roots so no stale roots enter snapshot */
++	zend_gc_collect_cycles();
++	gc_reset();
++
++	/* Remove HTTP superglobals from EG(symbol_table) and PG(http_globals) so snapshot is request-agnostic */
++	static const char *const sg_names[] = { "_GET", "_POST", "_COOKIE", "_FILES", "_REQUEST", "_SERVER", "_ENV" };
++	for (size_t i = 0; i < sizeof(sg_names) / sizeof(sg_names[0]); i++) {
++		zend_hash_str_del(&EG(symbol_table), sg_names[i], strlen(sg_names[i]));
++	}
++	for (int i = 0; i < NUM_TRACK_VARS; i++) {
++		zval_ptr_dtor(&PG(http_globals)[i]);
++		ZVAL_UNDEF(&PG(http_globals)[i]);
++	}
++
++	/* Reset any per-request ini_set()/error_reporting() overrides BEFORE capturing EG & zend_mm_heap
++	 * so EG(modified_ini_directives) is guaranteed NULL in the snapshot! */
++	zend_try {
++		zend_ini_deactivate();
++	} zend_end_try();
++	EG(modified_ini_directives) = NULL;
++	EG(error_reporting_ini_entry) = NULL;
++	php_free_request_globals();
++
++	/* Flush & deactivate output + SAPI before snapshot so restored heap has clean output state */
++	zend_try {
++		php_output_end_all();
++		php_output_deactivate();
++	} zend_end_try();
++	zend_unset_timeout();
++	zend_try {
++		sapi_deactivate_module();
++	} zend_end_try();
++	sapi_deactivate_destroy();
++	clear_last_error();
++
++	/* Reject snapshot capture if any live request resource exists in EG(regular_list). */
++	zval *rval;
++	ZEND_HASH_FOREACH_VAL(&EG(regular_list), rval) {
++		if (Z_TYPE_P(rval) == IS_RESOURCE) {
++			zend_resource *res = Z_RES_P(rval);
++			fprintf(stderr, "[-SNAP] Declining snapshot: live resource handle=" ZEND_LONG_FMT " type=%d\n",
++				res->handle, res->type);
++			return false;
++		}
++	} ZEND_HASH_FOREACH_END();
++
++	/* Verify all live objects are snapshot-safe before tagging them with IS_OBJ_SNAPSHOT. */
++	uint32_t top = EG(objects_store).top;
++	for (uint32_t h = 1; h < top; h++) {
++		zend_object *obj = EG(objects_store).object_buckets[h];
++		if (IS_OBJ_VALID(obj) && !php_snapshot_is_safe_object(obj)) {
++			fprintf(stderr, "[-SNAP] Declining snapshot: unsafe internal object class=%s at handle=%u\n",
++				obj->ce && obj->ce->name ? ZSTR_VAL(obj->ce->name) : "?", h);
++			return false;
++		}
++	}
++	for (uint32_t h = 1; h < top; h++) {
++		zend_object *obj = EG(objects_store).object_buckets[h];
++		if (IS_OBJ_VALID(obj)) {
++			OBJ_EXTRA_FLAGS(obj) |= IS_OBJ_SNAPSHOT;
++		}
++	}
++
++	/* Capture CG(map_ptr) dynamic region. */
++	size_t mp_last = CG(map_ptr_last);
++	void **mp_copy = NULL;
++	if (mp_last > 0) {
++		mp_copy = (void **)malloc(mp_last * sizeof(void *));
++		if (!mp_copy) { return false; }
++		memcpy(mp_copy, (void **)CG(map_ptr_real_base) + zend_map_ptr_static_size, mp_last * sizeof(void *));
++	}
++
++	/* Capture zend_mm_heap (1..16 chunks). */
++	if (!zend_mm_snapshot_capture(zend_mm_get_heap(), &g_php_snapshot.mm)) {
++		fprintf(stderr, "[-SNAP] Declining snapshot: zend_mm_snapshot_capture failed (chunks>%d, huge_list, or custom heap)\n",
++			ZEND_MM_SNAP_MAX_CHUNKS);
++		free(mp_copy);
++		return false;
++	}
++
++	/* Commit snapshot metadata */
++	snprintf(g_php_snapshot.boot_script, sizeof(g_php_snapshot.boot_script), "%s", boot_script);
++	g_php_snapshot.boot_mtime = boot_mtime;
++	g_php_snapshot.opcache_epoch = php_snapshot_opcache_epoch_hook ? php_snapshot_opcache_epoch_hook() : 0;
++	g_php_snapshot.map_ptr_dyn = mp_copy;
++	g_php_snapshot.map_ptr_last = mp_last;
++	memcpy(&g_php_snapshot.eg_snap, &executor_globals, sizeof(zend_executor_globals));
++	memcpy(&g_php_snapshot.scng_snap, &language_scanner_globals, sizeof(zend_php_scanner_globals));
++	g_php_snapshot.cg_arena_snap = CG(arena);
++	g_php_snapshot.cg_loop_var_stack_snap = CG(loop_var_stack);
++	g_php_snapshot.cg_delayed_oplines_stack_snap = CG(delayed_oplines_stack);
++	g_php_snapshot.cg_short_circuiting_opnums_snap = CG(short_circuiting_opnums);
++	g_php_snapshot.cg_open_files_snap = CG(open_files);
++	g_php_snapshot.cg_file_context_snap = CG(file_context);
++	php_spl_snapshot_get(&g_php_snapshot.spl_fns_snap, &g_php_snapshot.spl_exts_snap);
++	g_php_snapshot.bg_shutdown_fns_snap = BG(user_shutdown_function_names);
++	php_snapshot_capture_ht_keys(&g_php_snapshot.class_keys_ht, EG(class_table));
++	php_snapshot_capture_ht_keys(&g_php_snapshot.func_keys_ht, EG(function_table));
++	php_snapshot_capture_ht_keys(&g_php_snapshot.const_keys_ht, EG(zend_constants));
++	g_php_snapshot.keys_hts_inited = true;
++	g_php_snapshot.active = true;
++	g_php_snapshot_heap_clean = true;
++	g_php_snapshot.stat_captures++;
++	php_snapshot_dump_stat();
++	return true;
++}
++
++static bool php_snapshot_restore_memory(void)
++{
++	if (UNEXPECTED(!zend_mm_snapshot_restore(zend_mm_get_heap(), &g_php_snapshot.mm))) {
++		return false;
++	}
++	void **mp_dyn = (void **)CG(map_ptr_real_base) + zend_map_ptr_static_size;
++	if (g_php_snapshot.map_ptr_last > 0) {
++		memcpy(mp_dyn, g_php_snapshot.map_ptr_dyn, g_php_snapshot.map_ptr_last * sizeof(void *));
++	}
++	if (CG(map_ptr_last) > g_php_snapshot.map_ptr_last) {
++		memset(mp_dyn + g_php_snapshot.map_ptr_last, 0,
++			(CG(map_ptr_last) - g_php_snapshot.map_ptr_last) * sizeof(void *));
++	}
++	/* Preserve worker-lifetime EG(persistent_list) (persistent PDO/Redis/streams live in libc malloc) */
++	HashTable saved_persistent_list = EG(persistent_list);
++	memcpy(&executor_globals, &g_php_snapshot.eg_snap, sizeof(zend_executor_globals));
++	EG(persistent_list) = saved_persistent_list;
++	memcpy(&language_scanner_globals, &g_php_snapshot.scng_snap, sizeof(zend_php_scanner_globals));
++	EG(exit_status) = 0;
++	EG(flags) = 0;
++	EG(bailout) = NULL;
++	EG(current_execute_data) = NULL;
++	EG(exception) = NULL;
++	EG(active) = 1;
++	CG(arena) = g_php_snapshot.cg_arena_snap;
++	CG(loop_var_stack) = g_php_snapshot.cg_loop_var_stack_snap;
++	CG(delayed_oplines_stack) = g_php_snapshot.cg_delayed_oplines_stack_snap;
++	CG(short_circuiting_opnums) = g_php_snapshot.cg_short_circuiting_opnums_snap;
++	CG(open_files) = g_php_snapshot.cg_open_files_snap;
++	CG(file_context) = g_php_snapshot.cg_file_context_snap;
++	CG(active_op_array) = NULL;
++	CG(active_class_entry) = NULL;
++	CG(in_compilation) = 0;
++	CG(delayed_variance_obligations) = NULL;
++	CG(delayed_autoloads) = NULL;
++	CG(unlinked_uses) = NULL;
++	CG(current_linking_class) = NULL;
++	CG(compiled_filename) = NULL;
++	CG(doc_comment) = NULL;
++	CG(parse_error) = 0;
++	CG(extra_fn_flags) = 0;
++	CG(memoized_exprs) = NULL;
++	CG(memoize_mode) = ZEND_MEMOIZE_NONE;
++	CG(unclean_shutdown) = 0;
++	gc_reset();
++	zend_reset_internal_run_time_cache();
++	php_spl_snapshot_set(g_php_snapshot.spl_fns_snap, g_php_snapshot.spl_exts_snap);
++	BG(user_shutdown_function_names) = g_php_snapshot.bg_shutdown_fns_snap;
++	if (php_snapshot_opcache_reset_req_hook) {
++		php_snapshot_opcache_reset_req_hook(false);
++	}
++	g_php_snapshot_heap_clean = true;
++	return true;
++}
++
++static void php_snapshot_restore_or_exit(const char *stage)
++{
++	if (UNEXPECTED(!php_snapshot_restore_memory())) {
++		fprintf(stderr, "[-SNAP] Fatal: snapshot heap restore failed on %s; recycling worker\n", stage);
++		_exit(1);
++	}
++}
++
++static bool php_snapshot_prepare(const char *boot_script)
++{
++#ifdef ZTS
++	(void)boot_script;
++	return false;
++#endif
++	struct stat st;
++	if (!boot_script || !*boot_script || stat(boot_script, &st) != 0) {
++		return false;
++	}
++
++	/* Pass 1: warm up OPcache SHM by executing boot_script once and shutting down cleanly.
++	 * Pass 2: run with 100% warm OPcache SHM and capture compact snapshot. */
++	for (int pass = 0; pass < 2; pass++) {
++		SG(server_context) = NULL;
++		memset(&SG(request_info), 0, sizeof(SG(request_info)));
++		SG(request_info).no_headers = 1;
++		SG(headers_sent) = 1;
++
++		if (php_request_startup() == FAILURE) {
++			return false;
++		}
++		/* Save clean post-MINIT internal tables right after php_request_startup() (when EG tables are initialized,
++		 * and BEFORE any user script or SHM classes/functions/constants are loaded!) */
++		php_snapshot_save_base_tables();
++		SG(headers_sent) = 1;
++		SG(request_info).no_headers = 1;
++
++		zend_file_handle fh;
++		zend_stream_init_filename(&fh, boot_script);
++		EG(exit_status) = 0;
++		bool ok = php_execute_script(&fh);
++		if (!fh.in_list) {
++			zend_destroy_file_handle(&fh);
++		}
++		zend_llist_clean(&CG(open_files));
++		/* Release unmodified engine-internal lazy default stream context so EG(regular_list) stays empty at capture. */
++		if (FG(default_context) && FG(default_context)->res
++		 && GC_REFCOUNT(FG(default_context)->res) == 1
++		 && FG(default_context)->notifier == NULL
++		 && Z_TYPE(FG(default_context)->options) == IS_ARRAY
++		 && zend_hash_num_elements(Z_ARRVAL(FG(default_context)->options)) == 0) {
++			zend_list_delete(FG(default_context)->res);
++		}
++		if (!ok || EG(exception)) {
++			php_request_shutdown(NULL);
++			return false;
++		}
++		if (pass == 0) {
++			php_request_shutdown(NULL);
++		} else {
++			if (php_snapshot_opcache_reset_req_hook) {
++				php_snapshot_opcache_reset_req_hook(true);
++			}
++			if (!php_snapshot_verify_and_capture(boot_script, st.st_mtime)) {
++				php_request_shutdown(NULL);
++				return false;
++			}
++			php_spl_snapshot_set(NULL, NULL);
++			BG(user_shutdown_function_names) = NULL;
++			if (PG(modules_activated)) {
++				zend_deactivate_modules();
++				zend_post_deactivate_modules();
++			}
++			php_free_request_globals();
++			php_shutdown_stream_hashes();
++			PG(modules_activated) = 0;
++			SG(sapi_started) = 0;
++			php_snapshot_restore_or_exit("prepare");
++			return true;
++		}
++	}
++	return false;
++}
++
++PHPAPI bool php_snapshot_is_active(void)
++{
++#ifdef ZTS
++	return false;
++#else
++	return g_php_snapshot_in_request;
++#endif
++}
++
++static void php_snapshot_deactivate_zend_ext(zend_extension *ext)
++{
++	if (ext->deactivate) {
++		ext->deactivate();
++	}
++}
++
++PHPAPI zend_result php_snapshot_request_startup(const char *boot_script)
++{
++#ifdef ZTS
++	(void)boot_script;
++	return php_request_startup();
++#endif
++	g_php_snapshot_in_request = false;
++	if (!boot_script || !*boot_script) {
++		return php_request_startup();
++	}
++
++	/* Check if existing snapshot must be invalidated (OPcache restart or boot_script mtime changed) */
++	if (g_php_snapshot.active) {
++		uint64_t cur_ep = php_snapshot_opcache_epoch_hook ? php_snapshot_opcache_epoch_hook() : 0;
++		struct stat st;
++		if (UNEXPECTED(cur_ep != g_php_snapshot.opcache_epoch
++			|| strcmp(g_php_snapshot.boot_script, boot_script) != 0
++			|| stat(boot_script, &st) != 0
++			|| st.st_mtime != g_php_snapshot.boot_mtime)) {
++			char saved_path[MAXPATHLEN];
++			bool has_path = false;
++			if (SG(request_info).path_translated) {
++				snprintf(saved_path, sizeof(saved_path), "%s", SG(request_info).path_translated);
++				has_path = true;
++			}
++			/* Cleanly discard snapshot & reset all heap-backed globals WITHOUT touching wiped OPcache SHM! */
++			php_spl_snapshot_set(NULL, NULL);
++			BG(user_shutdown_function_names) = NULL;
++			zend_try {
++				zend_ini_deactivate();
++			} zend_end_try();
++			EG(modified_ini_directives) = NULL;
++			EG(error_reporting_ini_entry) = NULL;
++			php_free_request_globals();
++			ZVAL_UNDEF(&EG(user_error_handler));
++			ZVAL_UNDEF(&EG(user_exception_handler));
++			EG(active) = 0;
++			php_snapshot_purge_user_tables();
++			php_snapshot_free_buffers();
++			g_php_snapshot_heap_clean = false;
++			shutdown_memory_manager(1, 0);
++			if (has_path) {
++				SG(request_info).path_translated = estrdup(saved_path);
++			}
++		}
++	}
++
++	/* Lazily prepare snapshot on first request (saving incoming FastCGI request_info on C stack) */
++	if (UNEXPECTED(!g_php_snapshot.active && !g_php_snapshot.prepared_failed)) {
++		uint64_t ep_before = php_snapshot_opcache_epoch_hook ? php_snapshot_opcache_epoch_hook() : 0;
++		void *saved_ctx = SG(server_context);
++		sapi_request_info saved_ri = SG(request_info);
++		char saved_path[MAXPATHLEN];
++		bool has_path = false;
++		if (saved_ri.path_translated) {
++			snprintf(saved_path, sizeof(saved_path), "%s", saved_ri.path_translated);
++			has_path = true;
++			efree(saved_ri.path_translated);
++			saved_ri.path_translated = NULL;
++		}
++		if (!php_snapshot_prepare(boot_script)) {
++			uint64_t ep_after = php_snapshot_opcache_epoch_hook ? php_snapshot_opcache_epoch_hook() : 0;
++			/* Only permanently disable if failure wasn't a transient OPcache SHM restart race */
++			if (ep_before != UINT64_MAX && ep_after != UINT64_MAX) {
++				g_php_snapshot.prepared_failed = true;
++			}
++		}
++		SG(server_context) = saved_ctx;
++		SG(request_info) = saved_ri;
++		if (has_path) {
++			SG(request_info).path_translated = estrdup(saved_path);
++		}
++	}
++
++	if (UNEXPECTED(!g_php_snapshot.active)) {
++		return php_request_startup();
++	}
++
++	uint64_t t0 = php_snapshot_now_ns();
++
++	if (UNEXPECTED(!g_php_snapshot_heap_clean)) {
++		char saved_path[MAXPATHLEN];
++		bool has_path = false;
++		if (SG(request_info).path_translated) {
++			snprintf(saved_path, sizeof(saved_path), "%s", SG(request_info).path_translated);
++			has_path = true;
++		}
++		php_snapshot_restore_or_exit("startup");
++		if (has_path) {
++			SG(request_info).path_translated = estrdup(saved_path);
++		}
++	} else {
++		if (php_snapshot_opcache_reset_req_hook) {
++			php_snapshot_opcache_reset_req_hook(false);
++		}
++	}
++	g_php_snapshot_heap_clean = false;
++
++	zend_result retval = SUCCESS;
++	zend_try {
++		PG(in_error_log) = 0;
++		PG(during_request_startup) = 1;
++		php_output_activate();
++		PG(modules_activated) = 0;
++		PG(header_is_being_sent) = 0;
++		PG(connection_status) = PHP_CONNECTION_NORMAL;
++		PG(in_user_include) = 0;
++
++		zend_reset_internal_run_time_cache();
++		zend_observer_activate();
++		php_basic_early_rinit();
++		sapi_activate();
++#ifdef ZEND_SIGNALS
++		zend_signal_activate();
++#endif
++		if (PG(max_input_time) == -1) {
++			zend_set_timeout(EG(timeout_seconds), 1);
++		} else {
++			zend_set_timeout(PG(max_input_time), 1);
++		}
++		if (PG(open_basedir) && *PG(open_basedir)) {
++			CWDG(realpath_cache_size_limit) = 0;
++		}
++		if (PG(expose_php) && !SG(headers_sent)) {
++			sapi_add_header(SAPI_PHP_VERSION_HEADER, sizeof(SAPI_PHP_VERSION_HEADER) - 1, 1);
++		}
++		if (PG(output_handler) && PG(output_handler)[0]) {
++			zval oh;
++			ZVAL_STRING(&oh, PG(output_handler));
++			php_output_start_user(&oh, 0, PHP_OUTPUT_HANDLER_STDFLAGS);
++			zval_ptr_dtor(&oh);
++		} else if (PG(output_buffering)) {
++			php_output_start_user(NULL, PG(output_buffering) > 1 ? PG(output_buffering) : 0, PHP_OUTPUT_HANDLER_STDFLAGS);
++		} else if (PG(implicit_flush)) {
++			php_output_set_implicit_flush(1);
++		}
++
++		php_hash_environment();
++		zend_is_auto_global_str("_SERVER", sizeof("_SERVER") - 1);
++		zend_is_auto_global_str("_REQUEST", sizeof("_REQUEST") - 1);
++		zend_is_auto_global_str("_ENV", sizeof("_ENV") - 1);
++
++		zend_activate_modules();
++		php_spl_snapshot_set(g_php_snapshot.spl_fns_snap, g_php_snapshot.spl_exts_snap);
++		BG(user_shutdown_function_names) = g_php_snapshot.bg_shutdown_fns_snap;
++		PG(modules_activated) = 1;
++	} zend_catch {
++		retval = FAILURE;
++	} zend_end_try();
++
++	SG(sapi_started) = 1;
++	g_php_snapshot_in_request = (retval == SUCCESS);
++	g_php_snapshot.stat_restores++;
++	g_php_snapshot.stat_restore_ns += (php_snapshot_now_ns() - t0);
++	return retval;
++}
++
++PHPAPI void php_snapshot_request_shutdown(void)
++{
++#ifdef ZTS
++	php_request_shutdown(NULL);
++	return;
++#endif
++	if (!g_php_snapshot_in_request) {
++		php_request_shutdown(NULL);
++		return;
++	}
++	g_php_snapshot_in_request = false;
++	uint64_t t0 = php_snapshot_now_ns();
++
++	EG(flags) |= EG_FLAGS_IN_SHUTDOWN;
++	EG(delayed_oom).state = ZEND_OOM_STATE_NONE;
++	EG(current_execute_data) = NULL;
++
++	php_deactivate_ticks();
++
++	if (ZEND_OBSERVER_ENABLED) {
++		zend_observer_fcall_end_all();
++	}
++
++	if (PG(modules_activated)) {
++		php_call_shutdown_functions();
++	}
++
++	/* Run __destruct() for all post-snapshot objects (multi-pass for objects spawned inside __destruct(),
++	 * with per-object exception isolation so one throwing destructor never skips remaining objects). */
++	for (int dpass = 0; dpass < 16; dpass++) {
++		bool ran_any = false;
++		uint32_t cur_top = EG(objects_store).top;
++		for (uint32_t h = cur_top; h > 1; ) {
++			h--;
++			if (h >= EG(objects_store).top) {
++				continue;
++			}
++			zend_object *obj = EG(objects_store).object_buckets[h];
++			if (IS_OBJ_VALID(obj) && !(OBJ_EXTRA_FLAGS(obj) & IS_OBJ_SNAPSHOT) && !(OBJ_FLAGS(obj) & IS_OBJ_DESTRUCTOR_CALLED)) {
++				GC_ADD_FLAGS(obj, IS_OBJ_DESTRUCTOR_CALLED);
++				if (obj->handlers->dtor_obj != zend_objects_destroy_object || obj->ce->destructor) {
++					ran_any = true;
++					zend_try {
++						GC_ADDREF(obj);
++						obj->handlers->dtor_obj(obj);
++						GC_DELREF(obj);
++						if (UNEXPECTED(EG(exception))) {
++							zend_exception_error(EG(exception), E_ERROR);
++						}
++					} zend_catch {
++						if (EG(exception)) {
++							zend_clear_exception();
++						}
++					} zend_end_try();
++				}
++			}
++		}
++		if (!ran_any) {
++			break;
++		}
++	}
++
++	/* Verify destructor convergence postcondition: if a deep destructor chain still spawned
++	 * un-destructed post-snapshot objects after 16 passes, recycle the worker fail-closed after teardown. */
++	bool dtor_unconverged = false;
++	for (uint32_t h = EG(objects_store).top; h > 1; ) {
++		h--;
++		zend_object *obj = EG(objects_store).object_buckets[h];
++		if (IS_OBJ_VALID(obj) && !(OBJ_EXTRA_FLAGS(obj) & IS_OBJ_SNAPSHOT) && !(OBJ_FLAGS(obj) & IS_OBJ_DESTRUCTOR_CALLED)) {
++			if (obj->handlers->dtor_obj != zend_objects_destroy_object || obj->ce->destructor) {
++				dtor_unconverged = true;
++				break;
++			}
++		}
++	}
++
++	zend_try {
++		php_output_end_all();
++	} zend_end_try();
++	zend_try {
++		zend_unset_timeout();
++	} zend_end_try();
++
++	/* Release C-backed storage (PDO, mysqli, Redis, fibers, DOM, streams) for post-snapshot objects. */
++	uint32_t top = EG(objects_store).top;
++	for (uint32_t h = top; h > 1; ) {
++		h--;
++		zend_object *obj = EG(objects_store).object_buckets[h];
++		if (IS_OBJ_VALID(obj) && !(OBJ_EXTRA_FLAGS(obj) & IS_OBJ_SNAPSHOT) && !(OBJ_FLAGS(obj) & IS_OBJ_FREE_CALLED)) {
++			GC_ADD_FLAGS(obj, IS_OBJ_FREE_CALLED);
++			if (obj->handlers->free_obj != zend_object_std_dtor || (OBJ_FLAGS(obj) & IS_OBJ_WEAKLY_REFERENCED)) {
++				GC_ADDREF(obj);
++				obj->handlers->free_obj(obj);
++				g_php_snapshot.stat_post_objs_freed++;
++			}
++		}
++	}
++
++	/* Close all request resources before module RSHUTDOWN (uses FOREACH_VAL to handle packed EG(regular_list)). */
++	zval *rval;
++	ZEND_HASH_REVERSE_FOREACH_VAL(&EG(regular_list), rval) {
++		if (Z_TYPE_P(rval) == IS_RESOURCE) {
++			zend_resource *res = Z_RES_P(rval);
++			if (res->type >= 0) {
++				zend_list_close(res);
++				g_php_snapshot.stat_post_res_closed++;
++			}
++		}
++	} ZEND_HASH_FOREACH_END();
++
++	/* Detach snapshot-owned pointers before module RSHUTDOWN (mirrors main/main.c order). */
++	php_spl_snapshot_set(NULL, NULL);
++	BG(user_shutdown_function_names) = NULL;
++	if (PG(modules_activated)) {
++		zend_deactivate_modules();
++	}
++	zend_try {
++		php_output_deactivate();
++	} zend_end_try();
++
++	for (int i = 0; i < NUM_TRACK_VARS; i++) {
++		ZVAL_UNDEF(&PG(http_globals)[i]);
++	}
++
++	zend_try {
++		zend_stream_shutdown();
++	} zend_end_try();
++	zend_max_execution_timer_shutdown();
++	zend_try {
++		zend_llist_apply(&zend_extensions, (llist_apply_func_t) php_snapshot_deactivate_zend_ext);
++	} zend_end_try();
++
++	php_snapshot_prune_ht(EG(class_table), &g_php_snapshot.class_keys_ht, true);
++	php_snapshot_prune_ht(EG(function_table), &g_php_snapshot.func_keys_ht, false);
++	php_snapshot_prune_ht(EG(zend_constants), &g_php_snapshot.const_keys_ht, false);
++
++	zend_try {
++		zend_ini_deactivate();
++	} zend_end_try();
++
++	if (zend_hash_num_elements(&CG(interned_strings)) > 0) {
++		zend_map_ptr_reset();
++	}
++	zend_mm_oom_info_dtor(&EG(delayed_oom));
++
++	php_free_request_globals();
++
++	zend_try {
++		zend_post_deactivate_modules();
++	} zend_end_try();
++	zend_try {
++		sapi_deactivate_module();
++	} zend_end_try();
++	sapi_deactivate_destroy();
++	virtual_cwd_deactivate();
++	zend_try {
++		php_shutdown_stream_hashes();
++	} zend_end_try();
++
++	clear_last_error();
++
++	if (UNEXPECTED(dtor_unconverged)) {
++		fprintf(stderr, "[-SNAP] Fatal: post-snapshot destructor chain did not converge after 16 passes; recycling worker\n");
++		_exit(1);
++	}
++
++	/* Restore clean snapshot heap and globals after HTTP response has been flushed (fail-closed on error). */
++	php_snapshot_restore_or_exit("shutdown");
++
++	EG(delayed_oom).state = ZEND_OOM_STATE_NONE;
++	zend_set_memory_limit(PG(memory_limit));
++#ifdef ZEND_SIGNALS
++	zend_signal_deactivate();
++#endif
++	PG(modules_activated) = 0;
++
++	g_php_snapshot.stat_teardown_ns += (php_snapshot_now_ns() - t0);
++	if ((g_php_snapshot.stat_restores & 63) == 0 || g_php_snapshot.stat_restores <= 5) {
++		php_snapshot_dump_stat();
++	}
++}
++PHPAPI void php_snapshot_worker_shutdown(void)
++{
++#ifdef ZTS
++	return;
++#endif
++	php_snapshot_dump_stat();
++	if (g_php_snapshot.active) {
++		php_snapshot_free_buffers();
++		g_php_snapshot_heap_clean = false;
++		shutdown_memory_manager(1, 0);
++	}
++	if (g_php_snapshot_base_saved) {
++		zend_hash_destroy(&g_php_snapshot_base_classes);
++		zend_hash_destroy(&g_php_snapshot_base_funcs);
++		zend_hash_destroy(&g_php_snapshot_base_consts);
++		g_php_snapshot_base_saved = false;
++	}
++}
++#endif /* !ZTS */
+--- a/sapi/fpm/fpm/fpm_main.c	2026-12-04 03:31:10.954901748 +0700
++++ b/sapi/fpm/fpm/fpm_main.c	2026-12-04 23:23:49.253790339 +0700
+@@ -243,6 +243,7 @@
+ 	/* sapi has started which means everything must be send through fcgi */
+ 	if (fpm_is_running) {
+ 		fcgi_request *request = (fcgi_request*) SG(server_context);
++		if (!request) return str_length;
+ 		ret = fcgi_write(request, FCGI_STDOUT, str, str_length);
+ 		if (ret <= 0) {
+ 			return 0;
+@@ -438,6 +439,7 @@
+ 	}
+ 	while (read_bytes < count_bytes) {
+ 		fcgi_request *request = (fcgi_request*) SG(server_context);
++		if (!request) break;
+ 		if (request_body_fd == -1) {
+ 			char *request_body_filename = FCGI_GETENV(request, "REQUEST_BODY_FILE");
+ 
+@@ -470,7 +472,7 @@
+ static char *sapi_cgibin_getenv(const char *name, size_t name_len) /* {{{ */
+ {
+ 	/* if fpm has started, use fcgi env */
+-	if (fpm_is_running) {
++	if (fpm_is_running && SG(server_context)) {
+ 		fcgi_request *request = (fcgi_request*) SG(server_context);
+ 		return fcgi_getenv(request, name, name_len);
+ 	}
+@@ -499,6 +501,7 @@
+ static char *sapi_cgi_read_cookies(void) /* {{{ */
+ {
+ 	fcgi_request *request = (fcgi_request*) SG(server_context);
++	if (!request) return NULL;
+ 
+ 	return FCGI_GETENV(request, "HTTP_COOKIE");
+ }
+@@ -527,7 +530,7 @@
+ 	php_php_import_environment_variables(array_ptr);
+ 
+ 	fcgi_request *request = (fcgi_request*) SG(server_context);
+-	fcgi_loadenv(request, cgi_php_load_env_var_unfilterd, array_ptr);
++	if (request) fcgi_loadenv(request, cgi_php_load_env_var_unfilterd, array_ptr);
+ }
+ 
+ static void cgi_php_import_environment_variables(zval *array_ptr)
+@@ -554,7 +557,7 @@
+ 	php_php_import_environment_variables(array_ptr);
+ 
+ 	request = (fcgi_request*) SG(server_context);
+-	fcgi_loadenv(request, cgi_php_load_env_var, array_ptr);
++	if (request) fcgi_loadenv(request, cgi_php_load_env_var, array_ptr);
+ }
+ 
+ static void sapi_cgi_register_variables(zval *track_vars_array) /* {{{ */
+@@ -706,6 +709,7 @@
+ static int sapi_cgi_activate(void) /* {{{ */
+ {
+ 	fcgi_request *request = (fcgi_request*) SG(server_context);
++	if (!request) return SUCCESS;
+ 	char *path, *doc_root, *server_name;
+ 	uint32_t path_len, doc_root_len, server_name_len;
+ 
+@@ -776,7 +780,7 @@
+ 		2. When the first call occurs and the request is not set up, flush fails on FastCGI.
+ 	*/
+ 	if (SG(sapi_started)) {
+-		if (!parent && !fcgi_finish_request((fcgi_request*)SG(server_context), 0)) {
++		if (!parent && SG(server_context) && !fcgi_finish_request((fcgi_request*)SG(server_context), 0)) {
+ 			php_handle_aborted_connection();
+ 		}
+ 	}
+@@ -1866,9 +1870,14 @@
+ 
+ 			fpm_request_info();
+ 
+-			/* request startup only after we've done all we can to
+-			 *            get path_translated */
+-			if (UNEXPECTED(php_request_startup() == FAILURE)) {
++			/* Optional Pre-Booted Request Snapshot v2 (opcache.snapshot_boot INI or PAB_SNAPSHOT_BOOT env) */
++			const char *php_snapshot_boot = php_snapshot_opcache_boot_script_hook ? php_snapshot_opcache_boot_script_hook() : NULL;
++			if (!php_snapshot_boot || !*php_snapshot_boot) {
++				php_snapshot_boot = getenv("PAB_SNAPSHOT_BOOT");
++			}
++			if (UNEXPECTED((php_snapshot_boot && *php_snapshot_boot
++				? php_snapshot_request_startup(php_snapshot_boot)
++				: php_request_startup()) == FAILURE)) {
+ 				fcgi_finish_request(request, 1);
+ 				SG(server_context) = NULL;
+ 				php_module_shutdown();
+@@ -1965,7 +1974,11 @@
+ 			efree(SG(request_info).path_translated);
+ 			SG(request_info).path_translated = NULL;
+ 
+-			php_request_shutdown((void *) 0);
++			if (php_snapshot_is_active()) {
++				php_snapshot_request_shutdown();
++			} else {
++				php_request_shutdown((void *) 0);
++			}
+ 
+ 			fpm_stdio_flush_child();
+ 
+@@ -1977,6 +1990,7 @@
+ 			}
+ 			/* end of fastcgi loop */
+ 		}
++		php_snapshot_worker_shutdown();
+ 		fcgi_destroy_request(request);
+ 		fcgi_shutdown();
+ 

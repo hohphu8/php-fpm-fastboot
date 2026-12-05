@@ -1,0 +1,64 @@
+{
+  "smoke": {
+    "laravel-multi": "hits=3180 misses=260 learns=130 inv=0 triv=1872 direct_link=1308 sigs=1 entries=130",
+    "symfony-multi": "hits=3845 misses=565 learns=135 inv=0 triv=1430 direct_link=2415 sigs=1 entries=135",
+    "commonmark-multi": "hits=3994 misses=216 learns=216 inv=0 triv=1271 direct_link=2723 sigs=1 entries=216",
+    "wp-multi": "hits=0 misses=660 learns=0 inv=0 triv=0 direct_link=0 sigs=0 entries=0",
+    "mixed-3tenant": "hits=8369 misses=841 learns=481 inv=0 triv=3293 direct_link=5076 sigs=3 entries=481"
+  },
+  "semantics": {
+    "passed": 12,
+    "total": 12
+  },
+  "sanitizer": {
+    "available": true,
+    "cli": {
+      "orders-summary": "PASS",
+      "symfony": "PASS",
+      "symfony-report": "PASS",
+      "commonmark": "PASS",
+      "commonmark-alt": "PASS"
+    },
+    "fpm": "PASS (30 multi-app FPM requests, 0 ASan/UBSan/ZEND_DEBUG errors)"
+  },
+  "multiworker": {
+    "requests": 150,
+    "passed": 150,
+    "errors": 0
+  },
+  "phpt": {
+    "opcache": {
+      "elapsed_s": 9.2,
+      "summary": {
+        "Tests skipped": "Tests skipped   :    43 (  3.9%) --------",
+        "Tests warned": "Tests warned    :     0 (  0.0%) (  0.0%)",
+        "Tests failed": "Tests failed    :     0 (  0.0%) (  0.0%)",
+        "Tests passed": "Tests passed    :  1064 ( 95.9%) ( 99.8%)"
+      },
+      "v3_fails": [],
+      "new_fails_vs_stock": []
+    },
+    "spl": {
+      "elapsed_s": 7.2,
+      "summary": {
+        "Tests skipped": "Tests skipped   :     9 (  1.1%) --------",
+        "Tests warned": "Tests warned    :     0 (  0.0%) (  0.0%)",
+        "Tests failed": "Tests failed    :     0 (  0.0%) (  0.0%)",
+        "Tests passed": "Tests passed    :   813 ( 98.8%) ( 99.9%)"
+      },
+      "v3_fails": [],
+      "new_fails_vs_stock": []
+    },
+    "zend": {
+      "elapsed_s": 56.7,
+      "summary": {
+        "Tests skipped": "Tests skipped   :   174 (  3.0%) --------",
+        "Tests warned": "Tests warned    :     0 (  0.0%) (  0.0%)",
+        "Tests failed": "Tests failed    :     0 (  0.0%) (  0.0%)",
+        "Tests passed": "Tests passed    :  5590 ( 97.0%) (100.0%)"
+      },
+      "v3_fails": [],
+      "new_fails_vs_stock": []
+    }
+  }
+}

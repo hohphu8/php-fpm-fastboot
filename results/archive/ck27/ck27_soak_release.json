@@ -1,0 +1,42 @@
+{
+  "requests": 2500,
+  "worker_pid": 3328219,
+  "checkpoints": {
+    "500": {
+      "VmRSS": 22372,
+      "RssAnon": 8036,
+      "VmData": 9532,
+      "fds": 6
+    },
+    "1000": {
+      "VmRSS": 22372,
+      "RssAnon": 8036,
+      "VmData": 9532,
+      "fds": 6
+    },
+    "1500": {
+      "VmRSS": 22372,
+      "RssAnon": 8036,
+      "VmData": 9532,
+      "fds": 6
+    },
+    "2000": {
+      "VmRSS": 22372,
+      "RssAnon": 8036,
+      "VmData": 9532,
+      "fds": 6
+    },
+    "2500": {
+      "VmRSS": 22372,
+      "RssAnon": 8036,
+      "VmData": 9532,
+      "fds": 6
+    }
+  },
+  "fd_delta": 0,
+  "rss_anon_delta_kib": 0,
+  "rss_budget_kib": 512,
+  "bytes_per_req": 0.0,
+  "snap_stat": "active=1 captures=1 restores=2496 snap_chunks=1 snap_pages=103 snap_kib=412 map_ptr_slots=283 obj_top=5 avg_restore_us=16.3 avg_teardown_us=274.9 post_objs_freed=14976 post_res_closed=12481",
+  "autobind_stat": "hits=2499 misses=1 learns=1 inv=0 triv=2499 direct_link=0 impure=0 sigs=1 entries=1"
+}

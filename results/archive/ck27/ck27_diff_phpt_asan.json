@@ -1,0 +1,23 @@
+{
+  "asan": true,
+  "strict_pass": 214,
+  "skipif_skipped": 7,
+  "stock_incompat_skipped": 8,
+  "clean_verified_on_snapshot": 0,
+  "failures": [],
+  "worker_pid": 3328208,
+  "snapshot_restores": 192,
+  "snapshot_stat": "active=1 captures=1 restores=192 snap_chunks=1 snap_pages=116 snap_kib=464 map_ptr_slots=278 obj_top=1 avg_restore_us=188.0 avg_teardown_us=712.1 post_objs_freed=99 post_res_closed=189",
+  "suites": {
+    "tests/lang": 25,
+    "tests/classes": 25,
+    "tests/basic": 12,
+    "ext/json/tests": 25,
+    "ext/date/tests": 25,
+    "ext/pcre/tests": 25,
+    "ext/spl/tests": 25,
+    "ext/standard/tests/array": 25,
+    "ext/standard/tests/strings": 25,
+    "ext/dom/tests": 2
+  }
+}

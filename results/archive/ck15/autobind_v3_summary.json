@@ -1,0 +1,2202 @@
+{
+  "laravel-multi": {
+    "arms": {
+      "stock-default": {
+        "steady_ms": 1.9783,
+        "cum_ms": 2.3102,
+        "user_ms": 1.4208,
+        "sys_ms": 0.5583,
+        "ins_m": 4.049,
+        "cyc_m": 4.435,
+        "cpi": 1.095,
+        "pss_mib": 14.4,
+        "jit_kib": 92.3
+      },
+      "aa-stock": {
+        "steady_ms": 1.9379,
+        "cum_ms": 2.3196,
+        "user_ms": 1.4458,
+        "sys_ms": 0.4917,
+        "ins_m": 4.049,
+        "cyc_m": 4.377,
+        "cpi": 1.081,
+        "pss_mib": 14.39,
+        "jit_kib": 92.3
+      },
+      "stock-fileovr": {
+        "steady_ms": 1.6802,
+        "cum_ms": 2.079,
+        "user_ms": 1.4667,
+        "sys_ms": 0.2125,
+        "ins_m": 4.076,
+        "cyc_m": 4.257,
+        "cpi": 1.044,
+        "pss_mib": 14.39,
+        "jit_kib": 92.3
+      },
+      "v2-autobind": {
+        "steady_ms": 1.5149,
+        "cum_ms": 1.8851,
+        "user_ms": 1.3333,
+        "sys_ms": 0.1917,
+        "ins_m": 3.524,
+        "cyc_m": 3.944,
+        "cpi": 1.119,
+        "pss_mib": 17.18,
+        "jit_kib": 92.2
+      },
+      "v3-disabled": {
+        "steady_ms": 1.9466,
+        "cum_ms": 2.2606,
+        "user_ms": 1.4417,
+        "sys_ms": 0.4958,
+        "ins_m": 4.054,
+        "cyc_m": 4.415,
+        "cpi": 1.089,
+        "pss_mib": 14.67,
+        "jit_kib": 92.3
+      },
+      "v3-lookup": {
+        "steady_ms": 1.9926,
+        "cum_ms": 2.3242,
+        "user_ms": 1.5042,
+        "sys_ms": 0.4792,
+        "ins_m": 4.14,
+        "cyc_m": 4.548,
+        "cpi": 1.099,
+        "pss_mib": 14.69,
+        "jit_kib": 92.3
+      },
+      "v3-autobind": {
+        "steady_ms": 1.5194,
+        "cum_ms": 1.8175,
+        "user_ms": 1.3542,
+        "sys_ms": 0.1583,
+        "ins_m": 3.694,
+        "cyc_m": 4.002,
+        "cpi": 1.083,
+        "pss_mib": 14.61,
+        "jit_kib": 59.5
+      }
+    },
+    "contrasts": {
+      "aa-stock_vs_stock-default": {
+        "desc": "A/A stock control",
+        "steady_cpu": [
+          2.02,
+          -5.39,
+          8.53
+        ],
+        "cum_cpu": [
+          -0.24,
+          -6.96,
+          5.83
+        ],
+        "steady_ins": [
+          -0.0,
+          -0.01,
+          0.0
+        ],
+        "steady_cyc": [
+          1.32,
+          -3.36,
+          5.5
+        ],
+        "wins": "4/6"
+      },
+      "stock-fileovr_vs_stock-default": {
+        "desc": "Stock opcache.enable_file_override=1",
+        "steady_cpu": [
+          15.03,
+          9.12,
+          20.75
+        ],
+        "cum_cpu": [
+          10.16,
+          6.2,
+          14.01
+        ],
+        "steady_ins": [
+          -0.66,
+          -0.67,
+          -0.66
+        ],
+        "steady_cyc": [
+          4.04,
+          0.59,
+          7.93
+        ],
+        "wins": "6/6"
+      },
+      "v3-disabled_vs_stock-default": {
+        "desc": "v3 disabled (CK15_AUTOBIND=0)",
+        "steady_cpu": [
+          1.46,
+          -2.57,
+          5.07
+        ],
+        "cum_cpu": [
+          2.16,
+          -0.33,
+          4.69
+        ],
+        "steady_ins": [
+          -0.13,
+          -0.14,
+          -0.12
+        ],
+        "steady_cyc": [
+          0.39,
+          -2.08,
+          2.53
+        ],
+        "wins": "3/6"
+      },
+      "v3-lookup_vs_v3-disabled": {
+        "desc": "v3 lookup-only overhead",
+        "steady_cpu": [
+          -2.31,
+          -6.67,
+          1.55
+        ],
+        "cum_cpu": [
+          -2.81,
+          -5.5,
+          0.45
+        ],
+        "steady_ins": [
+          -2.1,
+          -2.11,
+          -2.1
+        ],
+        "steady_cyc": [
+          -2.95,
+          -6.81,
+          0.49
+        ],
+        "wins": "3/6"
+      },
+      "v3-autobind_vs_stock-default": {
+        "desc": "v3 AUTO-BIND vs stock-default",
+        "steady_cpu": [
+          23.21,
+          19.56,
+          26.87
+        ],
+        "cum_cpu": [
+          21.54,
+          16.84,
+          25.02
+        ],
+        "steady_ins": [
+          8.77,
+          8.77,
+          8.78
+        ],
+        "steady_cyc": [
+          9.81,
+          7.16,
+          12.37
+        ],
+        "wins": "6/6"
+      },
+      "v3-autobind_vs_stock-fileovr": {
+        "desc": "v3 AUTO-BIND vs stock file_override=1",
+        "steady_cpu": [
+          9.64,
+          5.02,
+          14.39
+        ],
+        "cum_cpu": [
+          12.67,
+          10.34,
+          14.7
+        ],
+        "steady_ins": [
+          9.38,
+          9.37,
+          9.38
+        ],
+        "steady_cyc": [
+          6.01,
+          3.32,
+          8.79
+        ],
+        "wins": "6/6"
+      },
+      "v3-autobind_vs_v3-disabled": {
+        "desc": "v3 AUTO-BIND vs same-binary disabled",
+        "steady_cpu": [
+          22.07,
+          18.51,
+          24.66
+        ],
+        "cum_cpu": [
+          19.81,
+          16.4,
+          22.98
+        ],
+        "steady_ins": [
+          8.89,
+          8.89,
+          8.9
+        ],
+        "steady_cyc": [
+          9.45,
+          6.16,
+          11.93
+        ],
+        "wins": "6/6"
+      },
+      "v3-autobind_vs_v2-autobind": {
+        "desc": "v3 vs v2 (direct C link gain)",
+        "steady_cpu": [
+          -0.24,
+          -4.59,
+          5.13
+        ],
+        "cum_cpu": [
+          3.78,
+          -1.37,
+          9.66
+        ],
+        "steady_ins": [
+          -4.82,
+          -4.82,
+          -4.82
+        ],
+        "steady_cyc": [
+          -1.46,
+          -4.35,
+          1.31
+        ],
+        "wins": "2/6"
+      }
+    }
+  },
+  "symfony-multi": {
+    "arms": {
+      "stock-default": {
+        "steady_ms": 2.0111,
+        "cum_ms": 2.1673,
+        "user_ms": 1.45,
+        "sys_ms": 0.5667,
+        "ins_m": 3.077,
+        "cyc_m": 4.347,
+        "cpi": 1.413,
+        "pss_mib": 10.75,
+        "jit_kib": 17.7
+      },
+      "aa-stock": {
+        "steady_ms": 2.092,
+        "cum_ms": 2.2731,
+        "user_ms": 1.5417,
+        "sys_ms": 0.5417,
+        "ins_m": 3.076,
+        "cyc_m": 4.425,
+        "cpi": 1.438,
+        "pss_mib": 10.76,
+        "jit_kib": 17.7
+      },
+      "stock-fileovr": {
+        "steady_ms": 1.6323,
+        "cum_ms": 1.7999,
+        "user_ms": 1.4292,
+        "sys_ms": 0.2,
+        "ins_m": 3.09,
+        "cyc_m": 4.096,
+        "cpi": 1.326,
+        "pss_mib": 10.76,
+        "jit_kib": 17.7
+      },
+      "v2-autobind": {
+        "steady_ms": 1.5167,
+        "cum_ms": 1.7027,
+        "user_ms": 1.2542,
+        "sys_ms": 0.275,
+        "ins_m": 2.455,
+        "cyc_m": 3.753,
+        "cpi": 1.529,
+        "pss_mib": 13.46,
+        "jit_kib": 17.7
+      },
+      "v3-disabled": {
+        "steady_ms": 2.0097,
+        "cum_ms": 2.1869,
+        "user_ms": 1.475,
+        "sys_ms": 0.5333,
+        "ins_m": 3.083,
+        "cyc_m": 4.331,
+        "cpi": 1.405,
+        "pss_mib": 11.01,
+        "jit_kib": 17.7
+      },
+      "v3-lookup": {
+        "steady_ms": 2.0751,
+        "cum_ms": 2.2047,
+        "user_ms": 1.5625,
+        "sys_ms": 0.5208,
+        "ins_m": 3.204,
+        "cyc_m": 4.508,
+        "cpi": 1.407,
+        "pss_mib": 11.04,
+        "jit_kib": 17.7
+      },
+      "v3-autobind": {
+        "steady_ms": 1.4726,
+        "cum_ms": 1.6585,
+        "user_ms": 1.2125,
+        "sys_ms": 0.2583,
+        "ins_m": 2.408,
+        "cyc_m": 3.643,
+        "cpi": 1.513,
+        "pss_mib": 11.04,
+        "jit_kib": 17.7
+      }
+    },
+    "contrasts": {
+      "aa-stock_vs_stock-default": {
+        "desc": "A/A stock control",
+        "steady_cpu": [
+          -3.85,
+          -10.62,
+          2.29
+        ],
+        "cum_cpu": [
+          -4.57,
+          -12.44,
+          1.73
+        ],
+        "steady_ins": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "steady_cyc": [
+          -1.7,
+          -6.89,
+          2.64
+        ],
+        "wins": "2/6"
+      },
+      "stock-fileovr_vs_stock-default": {
+        "desc": "Stock opcache.enable_file_override=1",
+        "steady_cpu": [
+          19.09,
+          13.39,
+          23.94
+        ],
+        "cum_cpu": [
+          17.05,
+          14.11,
+          19.78
+        ],
+        "steady_ins": [
+          -0.42,
+          -0.43,
+          -0.42
+        ],
+        "steady_cyc": [
+          5.86,
+          2.92,
+          8.57
+        ],
+        "wins": "6/6"
+      },
+      "v3-disabled_vs_stock-default": {
+        "desc": "v3 disabled (CK15_AUTOBIND=0)",
+        "steady_cpu": [
+          0.05,
+          -4.82,
+          4.1
+        ],
+        "cum_cpu": [
+          -0.91,
+          -3.92,
+          3.31
+        ],
+        "steady_ins": [
+          -0.22,
+          -0.23,
+          -0.21
+        ],
+        "steady_cyc": [
+          0.38,
+          -2.53,
+          3.16
+        ],
+        "wins": "3/6"
+      },
+      "v3-lookup_vs_v3-disabled": {
+        "desc": "v3 lookup-only overhead",
+        "steady_cpu": [
+          -3.06,
+          -8.81,
+          2.39
+        ],
+        "cum_cpu": [
+          -0.74,
+          -5.78,
+          2.84
+        ],
+        "steady_ins": [
+          -3.93,
+          -3.94,
+          -3.93
+        ],
+        "steady_cyc": [
+          -4.07,
+          -7.2,
+          -1.71
+        ],
+        "wins": "2/6"
+      },
+      "v3-autobind_vs_stock-default": {
+        "desc": "v3 AUTO-BIND vs stock-default",
+        "steady_cpu": [
+          26.77,
+          24.45,
+          28.45
+        ],
+        "cum_cpu": [
+          23.55,
+          21.87,
+          25.0
+        ],
+        "steady_ins": [
+          21.73,
+          21.73,
+          21.74
+        ],
+        "steady_cyc": [
+          16.2,
+          13.81,
+          18.41
+        ],
+        "wins": "6/6"
+      },
+      "v3-autobind_vs_stock-fileovr": {
+        "desc": "v3 AUTO-BIND vs stock file_override=1",
+        "steady_cpu": [
+          9.5,
+          4.99,
+          13.74
+        ],
+        "cum_cpu": [
+          7.84,
+          3.03,
+          12.46
+        ],
+        "steady_ins": [
+          22.06,
+          22.06,
+          22.07
+        ],
+        "steady_cyc": [
+          10.99,
+          7.8,
+          14.02
+        ],
+        "wins": "6/6"
+      },
+      "v3-autobind_vs_v3-disabled": {
+        "desc": "v3 AUTO-BIND vs same-binary disabled",
+        "steady_cpu": [
+          26.73,
+          24.31,
+          29.0
+        ],
+        "cum_cpu": [
+          24.23,
+          19.35,
+          27.01
+        ],
+        "steady_ins": [
+          21.9,
+          21.9,
+          21.91
+        ],
+        "steady_cyc": [
+          15.88,
+          14.16,
+          17.95
+        ],
+        "wins": "6/6"
+      },
+      "v3-autobind_vs_v2-autobind": {
+        "desc": "v3 vs v2 (direct C link gain)",
+        "steady_cpu": [
+          2.52,
+          -3.64,
+          11.28
+        ],
+        "cum_cpu": [
+          1.97,
+          -6.34,
+          13.31
+        ],
+        "steady_ins": [
+          1.91,
+          1.91,
+          1.92
+        ],
+        "steady_cyc": [
+          2.85,
+          -0.51,
+          7.8
+        ],
+        "wins": "2/6"
+      }
+    }
+  },
+  "commonmark-multi": {
+    "arms": {
+      "stock-default": {
+        "steady_ms": 3.4536,
+        "cum_ms": 3.7868,
+        "user_ms": 2.7417,
+        "sys_ms": 0.7167,
+        "ins_m": 6.988,
+        "cyc_m": 8.045,
+        "cpi": 1.151,
+        "pss_mib": 10.0,
+        "jit_kib": 356.9
+      },
+      "aa-stock": {
+        "steady_ms": 3.4918,
+        "cum_ms": 3.8789,
+        "user_ms": 2.7167,
+        "sys_ms": 0.7625,
+        "ins_m": 6.988,
+        "cyc_m": 8.084,
+        "cpi": 1.157,
+        "pss_mib": 10.0,
+        "jit_kib": 356.9
+      },
+      "stock-fileovr": {
+        "steady_ms": 2.7196,
+        "cum_ms": 3.0331,
+        "user_ms": 2.4792,
+        "sys_ms": 0.2333,
+        "ins_m": 7.007,
+        "cyc_m": 7.445,
+        "cpi": 1.062,
+        "pss_mib": 10.0,
+        "jit_kib": 356.9
+      },
+      "v2-autobind": {
+        "steady_ms": 2.4491,
+        "cum_ms": 2.7586,
+        "user_ms": 2.275,
+        "sys_ms": 0.175,
+        "ins_m": 5.83,
+        "cyc_m": 6.663,
+        "cpi": 1.143,
+        "pss_mib": 12.83,
+        "jit_kib": 355.0
+      },
+      "v3-disabled": {
+        "steady_ms": 3.5087,
+        "cum_ms": 3.8208,
+        "user_ms": 2.8292,
+        "sys_ms": 0.675,
+        "ins_m": 6.995,
+        "cyc_m": 8.075,
+        "cpi": 1.154,
+        "pss_mib": 10.27,
+        "jit_kib": 356.9
+      },
+      "v3-lookup": {
+        "steady_ms": 3.4122,
+        "cum_ms": 3.7567,
+        "user_ms": 2.6875,
+        "sys_ms": 0.7292,
+        "ins_m": 7.173,
+        "cyc_m": 8.04,
+        "cpi": 1.121,
+        "pss_mib": 10.32,
+        "jit_kib": 356.9
+      },
+      "v3-autobind": {
+        "steady_ms": 2.3839,
+        "cum_ms": 2.8291,
+        "user_ms": 2.2208,
+        "sys_ms": 0.1583,
+        "ins_m": 5.514,
+        "cyc_m": 6.367,
+        "cpi": 1.155,
+        "pss_mib": 10.36,
+        "jit_kib": 384.7
+      }
+    },
+    "contrasts": {
+      "aa-stock_vs_stock-default": {
+        "desc": "A/A stock control",
+        "steady_cpu": [
+          -1.12,
+          -2.57,
+          0.18
+        ],
+        "cum_cpu": [
+          -2.48,
+          -3.92,
+          -0.96
+        ],
+        "steady_ins": [
+          -0.0,
+          -0.01,
+          0.01
+        ],
+        "steady_cyc": [
+          -0.49,
+          -2.38,
+          1.21
+        ],
+        "wins": "3/6"
+      },
+      "stock-fileovr_vs_stock-default": {
+        "desc": "Stock opcache.enable_file_override=1",
+        "steady_cpu": [
+          21.21,
+          18.31,
+          23.55
+        ],
+        "cum_cpu": [
+          19.81,
+          15.94,
+          22.74
+        ],
+        "steady_ins": [
+          -0.27,
+          -0.28,
+          -0.27
+        ],
+        "steady_cyc": [
+          7.47,
+          4.99,
+          9.47
+        ],
+        "wins": "6/6"
+      },
+      "v3-disabled_vs_stock-default": {
+        "desc": "v3 disabled (CK15_AUTOBIND=0)",
+        "steady_cpu": [
+          -1.46,
+          -8.1,
+          3.52
+        ],
+        "cum_cpu": [
+          -0.91,
+          -5.1,
+          3.52
+        ],
+        "steady_ins": [
+          -0.1,
+          -0.11,
+          -0.09
+        ],
+        "steady_cyc": [
+          -0.33,
+          -4.04,
+          2.69
+        ],
+        "wins": "3/6"
+      },
+      "v3-lookup_vs_v3-disabled": {
+        "desc": "v3 lookup-only overhead",
+        "steady_cpu": [
+          2.5,
+          -2.19,
+          8.27
+        ],
+        "cum_cpu": [
+          1.63,
+          -1.57,
+          4.88
+        ],
+        "steady_ins": [
+          -2.54,
+          -2.54,
+          -2.53
+        ],
+        "steady_cyc": [
+          0.36,
+          -2.41,
+          3.35
+        ],
+        "wins": "3/6"
+      },
+      "v3-autobind_vs_stock-default": {
+        "desc": "v3 AUTO-BIND vs stock-default",
+        "steady_cpu": [
+          31.09,
+          26.64,
+          34.42
+        ],
+        "cum_cpu": [
+          26.06,
+          17.49,
+          31.61
+        ],
+        "steady_ins": [
+          21.09,
+          21.09,
+          21.1
+        ],
+        "steady_cyc": [
+          20.88,
+          18.08,
+          23.46
+        ],
+        "wins": "6/6"
+      },
+      "v3-autobind_vs_stock-fileovr": {
+        "desc": "v3 AUTO-BIND vs stock file_override=1",
+        "steady_cpu": [
+          12.55,
+          5.85,
+          16.61
+        ],
+        "cum_cpu": [
+          7.8,
+          -5.12,
+          14.84
+        ],
+        "steady_ins": [
+          21.31,
+          21.31,
+          21.31
+        ],
+        "steady_cyc": [
+          14.5,
+          10.76,
+          17.4
+        ],
+        "wins": "5/6"
+      },
+      "v3-autobind_vs_v3-disabled": {
+        "desc": "v3 AUTO-BIND vs same-binary disabled",
+        "steady_cpu": [
+          32.09,
+          30.87,
+          33.77
+        ],
+        "cum_cpu": [
+          26.73,
+          20.23,
+          30.69
+        ],
+        "steady_ins": [
+          21.18,
+          21.17,
+          21.18
+        ],
+        "steady_cyc": [
+          21.14,
+          19.31,
+          23.0
+        ],
+        "wins": "6/6"
+      },
+      "v3-autobind_vs_v2-autobind": {
+        "desc": "v3 vs v2 (direct C link gain)",
+        "steady_cpu": [
+          2.86,
+          -4.31,
+          8.79
+        ],
+        "cum_cpu": [
+          -1.39,
+          -12.8,
+          5.28
+        ],
+        "steady_ins": [
+          5.43,
+          5.43,
+          5.43
+        ],
+        "steady_cyc": [
+          4.49,
+          0.64,
+          7.93
+        ],
+        "wins": "4/6"
+      }
+    }
+  },
+  "laravel-alt": {
+    "arms": {
+      "stock-default": {
+        "steady_ms": 2.6148,
+        "cum_ms": 2.911,
+        "user_ms": 2.0677,
+        "sys_ms": 0.5365,
+        "ins_m": 6.132,
+        "cyc_m": 6.136,
+        "cpi": 1.001,
+        "pss_mib": 14.34,
+        "jit_kib": 66.6
+      },
+      "aa-stock": {
+        "steady_ms": 2.588,
+        "cum_ms": 2.9772,
+        "user_ms": 2.026,
+        "sys_ms": 0.5677,
+        "ins_m": 6.132,
+        "cyc_m": 6.12,
+        "cpi": 0.998,
+        "pss_mib": 14.33,
+        "jit_kib": 66.6
+      },
+      "stock-fileovr": {
+        "steady_ms": 2.3152,
+        "cum_ms": 2.6432,
+        "user_ms": 2.0208,
+        "sys_ms": 0.2969,
+        "ins_m": 6.166,
+        "cyc_m": 5.967,
+        "cpi": 0.968,
+        "pss_mib": 14.34,
+        "jit_kib": 66.6
+      },
+      "v2-autobind": {
+        "steady_ms": 1.9887,
+        "cum_ms": 2.3422,
+        "user_ms": 1.8021,
+        "sys_ms": 0.1979,
+        "ins_m": 5.447,
+        "cyc_m": 5.368,
+        "cpi": 0.986,
+        "pss_mib": 17.12,
+        "jit_kib": 66.5
+      },
+      "v3-disabled": {
+        "steady_ms": 2.6026,
+        "cum_ms": 2.9645,
+        "user_ms": 2.0625,
+        "sys_ms": 0.5417,
+        "ins_m": 6.138,
+        "cyc_m": 6.107,
+        "cpi": 0.995,
+        "pss_mib": 14.61,
+        "jit_kib": 66.6
+      },
+      "v3-lookup": {
+        "steady_ms": 2.6831,
+        "cum_ms": 3.0789,
+        "user_ms": 2.1146,
+        "sys_ms": 0.5573,
+        "ins_m": 6.248,
+        "cyc_m": 6.32,
+        "cpi": 1.012,
+        "pss_mib": 14.63,
+        "jit_kib": 66.6
+      },
+      "v3-autobind": {
+        "steady_ms": 1.9808,
+        "cum_ms": 2.3702,
+        "user_ms": 1.7396,
+        "sys_ms": 0.2448,
+        "ins_m": 5.424,
+        "cyc_m": 5.281,
+        "cpi": 0.973,
+        "pss_mib": 14.62,
+        "jit_kib": 59.9
+      }
+    },
+    "contrasts": {
+      "aa-stock_vs_stock-default": {
+        "desc": "A/A stock control",
+        "steady_cpu": [
+          0.95,
+          -3.86,
+          5.55
+        ],
+        "cum_cpu": [
+          -2.2,
+          -6.69,
+          2.35
+        ],
+        "steady_ins": [
+          0.0,
+          0.0,
+          0.01
+        ],
+        "steady_cyc": [
+          0.2,
+          -2.68,
+          2.72
+        ],
+        "wins": "3/6"
+      },
+      "stock-fileovr_vs_stock-default": {
+        "desc": "Stock opcache.enable_file_override=1",
+        "steady_cpu": [
+          11.74,
+          7.49,
+          16.09
+        ],
+        "cum_cpu": [
+          9.41,
+          6.09,
+          14.39
+        ],
+        "steady_ins": [
+          -0.54,
+          -0.55,
+          -0.54
+        ],
+        "steady_cyc": [
+          2.8,
+          -0.23,
+          5.47
+        ],
+        "wins": "6/6"
+      },
+      "v3-disabled_vs_stock-default": {
+        "desc": "v3 disabled (CK15_AUTOBIND=0)",
+        "steady_cpu": [
+          0.59,
+          -2.87,
+          3.93
+        ],
+        "cum_cpu": [
+          -1.59,
+          -5.61,
+          2.82
+        ],
+        "steady_ins": [
+          -0.1,
+          -0.1,
+          -0.09
+        ],
+        "steady_cyc": [
+          0.49,
+          -3.21,
+          3.35
+        ],
+        "wins": "2/6"
+      },
+      "v3-lookup_vs_v3-disabled": {
+        "desc": "v3 lookup-only overhead",
+        "steady_cpu": [
+          -3.05,
+          -8.18,
+          2.84
+        ],
+        "cum_cpu": [
+          -3.83,
+          -9.18,
+          2.16
+        ],
+        "steady_ins": [
+          -1.78,
+          -1.79,
+          -1.78
+        ],
+        "steady_cyc": [
+          -3.39,
+          -6.52,
+          -0.28
+        ],
+        "wins": "1/6"
+      },
+      "v3-autobind_vs_stock-default": {
+        "desc": "v3 AUTO-BIND vs stock-default",
+        "steady_cpu": [
+          24.4,
+          19.76,
+          28.39
+        ],
+        "cum_cpu": [
+          18.8,
+          14.01,
+          23.39
+        ],
+        "steady_ins": [
+          11.54,
+          11.54,
+          11.55
+        ],
+        "steady_cyc": [
+          13.96,
+          11.69,
+          16.18
+        ],
+        "wins": "6/6"
+      },
+      "v3-autobind_vs_stock-fileovr": {
+        "desc": "v3 AUTO-BIND vs stock file_override=1",
+        "steady_cpu": [
+          14.35,
+          11.32,
+          18.5
+        ],
+        "cum_cpu": [
+          10.36,
+          5.3,
+          15.95
+        ],
+        "steady_ins": [
+          12.02,
+          12.02,
+          12.02
+        ],
+        "steady_cyc": [
+          11.48,
+          8.96,
+          14.96
+        ],
+        "wins": "6/6"
+      },
+      "v3-autobind_vs_v3-disabled": {
+        "desc": "v3 AUTO-BIND vs same-binary disabled",
+        "steady_cpu": [
+          23.95,
+          17.53,
+          29.24
+        ],
+        "cum_cpu": [
+          20.07,
+          14.6,
+          25.29
+        ],
+        "steady_ins": [
+          11.63,
+          11.62,
+          11.63
+        ],
+        "steady_cyc": [
+          13.54,
+          9.3,
+          18.19
+        ],
+        "wins": "6/6"
+      },
+      "v3-autobind_vs_v2-autobind": {
+        "desc": "v3 vs v2 (direct C link gain)",
+        "steady_cpu": [
+          0.49,
+          -2.31,
+          4.53
+        ],
+        "cum_cpu": [
+          -1.06,
+          -4.47,
+          3.2
+        ],
+        "steady_ins": [
+          0.41,
+          0.41,
+          0.42
+        ],
+        "steady_cyc": [
+          1.63,
+          -1.19,
+          5.68
+        ],
+        "wins": "2/6"
+      }
+    }
+  },
+  "symfony-report": {
+    "arms": {
+      "stock-default": {
+        "steady_ms": 1.9078,
+        "cum_ms": 2.0678,
+        "user_ms": 1.3646,
+        "sys_ms": 0.5469,
+        "ins_m": 3.051,
+        "cyc_m": 4.017,
+        "cpi": 1.317,
+        "pss_mib": 10.68,
+        "jit_kib": 12.4
+      },
+      "aa-stock": {
+        "steady_ms": 1.8505,
+        "cum_ms": 2.0162,
+        "user_ms": 1.3542,
+        "sys_ms": 0.4948,
+        "ins_m": 3.051,
+        "cyc_m": 3.969,
+        "cpi": 1.301,
+        "pss_mib": 10.68,
+        "jit_kib": 12.4
+      },
+      "stock-fileovr": {
+        "steady_ms": 1.5049,
+        "cum_ms": 1.6965,
+        "user_ms": 1.2969,
+        "sys_ms": 0.1823,
+        "ins_m": 3.061,
+        "cyc_m": 3.806,
+        "cpi": 1.243,
+        "pss_mib": 10.61,
+        "jit_kib": 12.4
+      },
+      "v2-autobind": {
+        "steady_ms": 1.4624,
+        "cum_ms": 1.6309,
+        "user_ms": 1.2187,
+        "sys_ms": 0.2448,
+        "ins_m": 2.483,
+        "cyc_m": 3.487,
+        "cpi": 1.405,
+        "pss_mib": 13.35,
+        "jit_kib": 8.8
+      },
+      "v3-disabled": {
+        "steady_ms": 1.8813,
+        "cum_ms": 2.0551,
+        "user_ms": 1.3854,
+        "sys_ms": 0.5104,
+        "ins_m": 3.057,
+        "cyc_m": 3.988,
+        "cpi": 1.304,
+        "pss_mib": 10.92,
+        "jit_kib": 12.4
+      },
+      "v3-lookup": {
+        "steady_ms": 1.9556,
+        "cum_ms": 2.1383,
+        "user_ms": 1.4427,
+        "sys_ms": 0.5208,
+        "ins_m": 3.171,
+        "cyc_m": 4.19,
+        "cpi": 1.321,
+        "pss_mib": 10.93,
+        "jit_kib": 12.4
+      },
+      "v3-autobind": {
+        "steady_ms": 1.3781,
+        "cum_ms": 1.5509,
+        "user_ms": 1.1146,
+        "sys_ms": 0.2604,
+        "ins_m": 2.438,
+        "cyc_m": 3.345,
+        "cpi": 1.372,
+        "pss_mib": 10.93,
+        "jit_kib": 8.8
+      }
+    },
+    "contrasts": {
+      "aa-stock_vs_stock-default": {
+        "desc": "A/A stock control",
+        "steady_cpu": [
+          3.29,
+          -1.51,
+          7.8
+        ],
+        "cum_cpu": [
+          2.64,
+          -2.23,
+          7.5
+        ],
+        "steady_ins": [
+          0.0,
+          0.0,
+          0.01
+        ],
+        "steady_cyc": [
+          1.24,
+          -0.7,
+          3.29
+        ],
+        "wins": "4/6"
+      },
+      "stock-fileovr_vs_stock-default": {
+        "desc": "Stock opcache.enable_file_override=1",
+        "steady_cpu": [
+          21.38,
+          17.26,
+          24.95
+        ],
+        "cum_cpu": [
+          18.21,
+          14.62,
+          22.32
+        ],
+        "steady_ins": [
+          -0.34,
+          -0.34,
+          -0.33
+        ],
+        "steady_cyc": [
+          5.34,
+          2.48,
+          7.79
+        ],
+        "wins": "6/6"
+      },
+      "v3-disabled_vs_stock-default": {
+        "desc": "v3 disabled (CK15_AUTOBIND=0)",
+        "steady_cpu": [
+          1.56,
+          -1.4,
+          3.84
+        ],
+        "cum_cpu": [
+          0.58,
+          -3.57,
+          4.74
+        ],
+        "steady_ins": [
+          -0.22,
+          -0.23,
+          -0.21
+        ],
+        "steady_cyc": [
+          0.76,
+          -1.32,
+          2.65
+        ],
+        "wins": "5/6"
+      },
+      "v3-lookup_vs_v3-disabled": {
+        "desc": "v3 lookup-only overhead",
+        "steady_cpu": [
+          -3.96,
+          -8.35,
+          -1.0
+        ],
+        "cum_cpu": [
+          -3.64,
+          -9.38,
+          1.46
+        ],
+        "steady_ins": [
+          -3.73,
+          -3.74,
+          -3.71
+        ],
+        "steady_cyc": [
+          -5.09,
+          -8.3,
+          -2.09
+        ],
+        "wins": "0/6"
+      },
+      "v3-autobind_vs_stock-default": {
+        "desc": "v3 AUTO-BIND vs stock-default",
+        "steady_cpu": [
+          28.18,
+          24.55,
+          31.53
+        ],
+        "cum_cpu": [
+          25.24,
+          21.74,
+          28.65
+        ],
+        "steady_ins": [
+          20.09,
+          20.08,
+          20.09
+        ],
+        "steady_cyc": [
+          16.76,
+          15.47,
+          17.79
+        ],
+        "wins": "6/6"
+      },
+      "v3-autobind_vs_stock-fileovr": {
+        "desc": "v3 AUTO-BIND vs stock file_override=1",
+        "steady_cpu": [
+          8.64,
+          4.83,
+          13.03
+        ],
+        "cum_cpu": [
+          8.59,
+          4.94,
+          12.56
+        ],
+        "steady_ins": [
+          20.35,
+          20.35,
+          20.36
+        ],
+        "steady_cyc": [
+          12.06,
+          9.55,
+          14.7
+        ],
+        "wins": "6/6"
+      },
+      "v3-autobind_vs_v3-disabled": {
+        "desc": "v3 AUTO-BIND vs same-binary disabled",
+        "steady_cpu": [
+          27.04,
+          24.26,
+          29.59
+        ],
+        "cum_cpu": [
+          24.8,
+          21.93,
+          27.41
+        ],
+        "steady_ins": [
+          20.26,
+          20.25,
+          20.27
+        ],
+        "steady_cyc": [
+          16.12,
+          13.96,
+          18.06
+        ],
+        "wins": "6/6"
+      },
+      "v3-autobind_vs_v2-autobind": {
+        "desc": "v3 vs v2 (direct C link gain)",
+        "steady_cpu": [
+          6.05,
+          0.5,
+          12.17
+        ],
+        "cum_cpu": [
+          5.1,
+          0.77,
+          9.3
+        ],
+        "steady_ins": [
+          1.8,
+          1.8,
+          1.8
+        ],
+        "steady_cyc": [
+          4.06,
+          1.37,
+          7.27
+        ],
+        "wins": "4/6"
+      }
+    }
+  },
+  "mixed-3tenant": {
+    "arms": {
+      "stock-default": {
+        "steady_ms": 2.906,
+        "cum_ms": 3.9157,
+        "user_ms": 2.3009,
+        "sys_ms": 0.6019,
+        "ins_m": 5.985,
+        "cyc_m": 6.784,
+        "cpi": 1.133,
+        "pss_mib": 22.51,
+        "jit_kib": 438.0
+      },
+      "aa-stock": {
+        "steady_ms": 2.8462,
+        "cum_ms": 3.6854,
+        "user_ms": 2.2176,
+        "sys_ms": 0.6204,
+        "ins_m": 5.986,
+        "cyc_m": 6.774,
+        "cpi": 1.132,
+        "pss_mib": 22.52,
+        "jit_kib": 438.0
+      },
+      "stock-fileovr": {
+        "steady_ms": 2.4193,
+        "cum_ms": 3.3094,
+        "user_ms": 2.1852,
+        "sys_ms": 0.2407,
+        "ins_m": 6.008,
+        "cyc_m": 6.512,
+        "cpi": 1.084,
+        "pss_mib": 22.5,
+        "jit_kib": 438.0
+      },
+      "v2-autobind": {
+        "steady_ms": 2.1989,
+        "cum_ms": 3.0575,
+        "user_ms": 1.9815,
+        "sys_ms": 0.2222,
+        "ins_m": 5.152,
+        "cyc_m": 5.926,
+        "cpi": 1.15,
+        "pss_mib": 25.51,
+        "jit_kib": 437.5
+      },
+      "v3-disabled": {
+        "steady_ms": 2.8648,
+        "cum_ms": 4.0084,
+        "user_ms": 2.2731,
+        "sys_ms": 0.5972,
+        "ins_m": 5.992,
+        "cyc_m": 6.679,
+        "cpi": 1.115,
+        "pss_mib": 22.78,
+        "jit_kib": 438.0
+      },
+      "v3-lookup": {
+        "steady_ms": 2.8932,
+        "cum_ms": 3.7641,
+        "user_ms": 2.2824,
+        "sys_ms": 0.6065,
+        "ins_m": 6.132,
+        "cyc_m": 6.965,
+        "cpi": 1.136,
+        "pss_mib": 22.89,
+        "jit_kib": 438.0
+      },
+      "v3-autobind": {
+        "steady_ms": 2.0936,
+        "cum_ms": 2.9944,
+        "user_ms": 1.8889,
+        "sys_ms": 0.2083,
+        "ins_m": 5.106,
+        "cyc_m": 5.717,
+        "cpi": 1.12,
+        "pss_mib": 22.83,
+        "jit_kib": 406.3
+      }
+    },
+    "contrasts": {
+      "aa-stock_vs_stock-default": {
+        "desc": "A/A stock control",
+        "steady_cpu": [
+          1.94,
+          0.03,
+          3.56
+        ],
+        "cum_cpu": [
+          5.49,
+          -1.8,
+          13.2
+        ],
+        "steady_ins": [
+          -0.02,
+          -0.04,
+          0.01
+        ],
+        "steady_cyc": [
+          0.17,
+          -0.89,
+          1.51
+        ],
+        "wins": "5/6"
+      },
+      "stock-fileovr_vs_stock-default": {
+        "desc": "Stock opcache.enable_file_override=1",
+        "steady_cpu": [
+          16.79,
+          15.54,
+          18.01
+        ],
+        "cum_cpu": [
+          15.31,
+          9.68,
+          20.54
+        ],
+        "steady_ins": [
+          -0.38,
+          -0.39,
+          -0.37
+        ],
+        "steady_cyc": [
+          3.98,
+          3.06,
+          4.93
+        ],
+        "wins": "6/6"
+      },
+      "v3-disabled_vs_stock-default": {
+        "desc": "v3 disabled (CK15_AUTOBIND=0)",
+        "steady_cpu": [
+          1.17,
+          -2.33,
+          4.63
+        ],
+        "cum_cpu": [
+          -2.09,
+          -6.9,
+          2.32
+        ],
+        "steady_ins": [
+          -0.12,
+          -0.14,
+          -0.1
+        ],
+        "steady_cyc": [
+          1.45,
+          -0.56,
+          4.17
+        ],
+        "wins": "2/6"
+      },
+      "v3-lookup_vs_v3-disabled": {
+        "desc": "v3 lookup-only overhead",
+        "steady_cpu": [
+          -0.94,
+          -6.62,
+          3.33
+        ],
+        "cum_cpu": [
+          5.62,
+          0.11,
+          11.41
+        ],
+        "steady_ins": [
+          -2.33,
+          -2.35,
+          -2.31
+        ],
+        "steady_cyc": [
+          -4.19,
+          -6.77,
+          -2.3
+        ],
+        "wins": "3/6"
+      },
+      "v3-autobind_vs_stock-default": {
+        "desc": "v3 AUTO-BIND vs stock-default",
+        "steady_cpu": [
+          27.49,
+          24.16,
+          31.62
+        ],
+        "cum_cpu": [
+          23.14,
+          17.94,
+          28.99
+        ],
+        "steady_ins": [
+          14.7,
+          14.68,
+          14.71
+        ],
+        "steady_cyc": [
+          15.64,
+          13.97,
+          18.02
+        ],
+        "wins": "6/6"
+      },
+      "v3-autobind_vs_stock-fileovr": {
+        "desc": "v3 AUTO-BIND vs stock file_override=1",
+        "steady_cpu": [
+          12.86,
+          8.66,
+          18.18
+        ],
+        "cum_cpu": [
+          9.24,
+          0.7,
+          15.24
+        ],
+        "steady_ins": [
+          15.02,
+          15.01,
+          15.03
+        ],
+        "steady_cyc": [
+          12.14,
+          10.23,
+          14.2
+        ],
+        "wins": "6/6"
+      },
+      "v3-autobind_vs_v3-disabled": {
+        "desc": "v3 AUTO-BIND vs same-binary disabled",
+        "steady_cpu": [
+          26.63,
+          23.0,
+          29.84
+        ],
+        "cum_cpu": [
+          24.71,
+          18.84,
+          32.49
+        ],
+        "steady_ins": [
+          14.8,
+          14.78,
+          14.81
+        ],
+        "steady_cyc": [
+          14.39,
+          13.81,
+          15.01
+        ],
+        "wins": "6/6"
+      },
+      "v3-autobind_vs_v2-autobind": {
+        "desc": "v3 vs v2 (direct C link gain)",
+        "steady_cpu": [
+          3.66,
+          -2.85,
+          11.68
+        ],
+        "cum_cpu": [
+          1.45,
+          -7.81,
+          9.41
+        ],
+        "steady_ins": [
+          0.89,
+          0.89,
+          0.9
+        ],
+        "steady_cyc": [
+          3.35,
+          0.27,
+          7.47
+        ],
+        "wins": "3/6"
+      }
+    }
+  },
+  "wp-multi": {
+    "arms": {
+      "stock-default": {
+        "steady_ms": 57.9225,
+        "cum_ms": 75.5037,
+        "user_ms": 55.8333,
+        "sys_ms": 2.0139,
+        "ins_m": 204.077,
+        "cyc_m": 162.875,
+        "cpi": 0.798,
+        "pss_mib": 44.35,
+        "jit_kib": 766.0
+      },
+      "aa-stock": {
+        "steady_ms": 56.4981,
+        "cum_ms": 74.6162,
+        "user_ms": 54.8611,
+        "sys_ms": 1.6667,
+        "ins_m": 204.089,
+        "cyc_m": 162.219,
+        "cpi": 0.795,
+        "pss_mib": 44.35,
+        "jit_kib": 766.0
+      },
+      "stock-fileovr": {
+        "steady_ms": 55.2478,
+        "cum_ms": 74.432,
+        "user_ms": 53.2639,
+        "sys_ms": 1.875,
+        "ins_m": 204.157,
+        "cyc_m": 160.854,
+        "cpi": 0.788,
+        "pss_mib": 44.32,
+        "jit_kib": 766.0
+      },
+      "v2-autobind": {
+        "steady_ms": 57.3118,
+        "cum_ms": 74.915,
+        "user_ms": 55.0694,
+        "sys_ms": 2.3611,
+        "ins_m": 204.085,
+        "cyc_m": 162.419,
+        "cpi": 0.796,
+        "pss_mib": 47.24,
+        "jit_kib": 766.0
+      },
+      "v3-disabled": {
+        "steady_ms": 57.2721,
+        "cum_ms": 78.4761,
+        "user_ms": 55.2083,
+        "sys_ms": 1.875,
+        "ins_m": 204.083,
+        "cyc_m": 162.659,
+        "cpi": 0.797,
+        "pss_mib": 44.64,
+        "jit_kib": 766.0
+      },
+      "v3-lookup": {
+        "steady_ms": 55.9138,
+        "cum_ms": 74.3732,
+        "user_ms": 53.75,
+        "sys_ms": 2.1528,
+        "ins_m": 204.093,
+        "cyc_m": 160.985,
+        "cpi": 0.789,
+        "pss_mib": 44.63,
+        "jit_kib": 766.0
+      },
+      "v3-autobind": {
+        "steady_ms": 58.5651,
+        "cum_ms": 73.5385,
+        "user_ms": 56.9444,
+        "sys_ms": 1.875,
+        "ins_m": 204.086,
+        "cyc_m": 164.359,
+        "cpi": 0.805,
+        "pss_mib": 44.64,
+        "jit_kib": 766.0
+      }
+    },
+    "contrasts": {
+      "aa-stock_vs_stock-default": {
+        "desc": "A/A stock control",
+        "steady_cpu": [
+          2.76,
+          -3.3,
+          8.51
+        ],
+        "cum_cpu": [
+          1.29,
+          -4.93,
+          6.98
+        ],
+        "steady_ins": [
+          -0.01,
+          -0.01,
+          0.0
+        ],
+        "steady_cyc": [
+          0.4,
+          -0.93,
+          1.8
+        ],
+        "wins": "3/6"
+      },
+      "stock-fileovr_vs_stock-default": {
+        "desc": "Stock opcache.enable_file_override=1",
+        "steady_cpu": [
+          4.76,
+          -0.16,
+          9.72
+        ],
+        "cum_cpu": [
+          1.54,
+          -4.61,
+          6.36
+        ],
+        "steady_ins": [
+          -0.04,
+          -0.04,
+          -0.03
+        ],
+        "steady_cyc": [
+          1.24,
+          -1.32,
+          3.74
+        ],
+        "wins": "4/6"
+      },
+      "v3-disabled_vs_stock-default": {
+        "desc": "v3 disabled (CK15_AUTOBIND=0)",
+        "steady_cpu": [
+          1.23,
+          -6.56,
+          7.72
+        ],
+        "cum_cpu": [
+          -3.2,
+          -16.96,
+          6.17
+        ],
+        "steady_ins": [
+          -0.0,
+          -0.01,
+          0.0
+        ],
+        "steady_cyc": [
+          0.18,
+          -4.13,
+          3.72
+        ],
+        "wins": "4/6"
+      },
+      "v3-lookup_vs_v3-disabled": {
+        "desc": "v3 lookup-only overhead",
+        "steady_cpu": [
+          2.41,
+          -5.22,
+          9.85
+        ],
+        "cum_cpu": [
+          4.58,
+          -0.57,
+          11.48
+        ],
+        "steady_ins": [
+          -0.0,
+          -0.01,
+          -0.0
+        ],
+        "steady_cyc": [
+          0.98,
+          -2.68,
+          5.02
+        ],
+        "wins": "2/6"
+      },
+      "v3-autobind_vs_stock-default": {
+        "desc": "v3 AUTO-BIND vs stock-default",
+        "steady_cpu": [
+          -0.78,
+          -7.27,
+          5.08
+        ],
+        "cum_cpu": [
+          2.65,
+          -3.19,
+          8.45
+        ],
+        "steady_ins": [
+          -0.0,
+          -0.01,
+          0.0
+        ],
+        "steady_cyc": [
+          -0.9,
+          -3.74,
+          1.76
+        ],
+        "wins": "4/6"
+      },
+      "v3-autobind_vs_stock-fileovr": {
+        "desc": "v3 AUTO-BIND vs stock file_override=1",
+        "steady_cpu": [
+          -5.82,
+          -13.08,
+          1.46
+        ],
+        "cum_cpu": [
+          1.13,
+          -4.63,
+          6.05
+        ],
+        "steady_ins": [
+          0.04,
+          0.03,
+          0.04
+        ],
+        "steady_cyc": [
+          -2.17,
+          -5.49,
+          1.51
+        ],
+        "wins": "2/6"
+      },
+      "v3-autobind_vs_v3-disabled": {
+        "desc": "v3 AUTO-BIND vs same-binary disabled",
+        "steady_cpu": [
+          -2.04,
+          -11.38,
+          7.16
+        ],
+        "cum_cpu": [
+          5.67,
+          -1.48,
+          14.8
+        ],
+        "steady_ins": [
+          -0.0,
+          -0.01,
+          0.0
+        ],
+        "steady_cyc": [
+          -1.08,
+          -5.62,
+          3.96
+        ],
+        "wins": "2/6"
+      },
+      "v3-autobind_vs_v2-autobind": {
+        "desc": "v3 vs v2 (direct C link gain)",
+        "steady_cpu": [
+          -1.91,
+          -7.4,
+          2.9
+        ],
+        "cum_cpu": [
+          1.85,
+          -2.58,
+          5.96
+        ],
+        "steady_ins": [
+          -0.0,
+          -0.0,
+          0.0
+        ],
+        "steady_cyc": [
+          -1.18,
+          -2.15,
+          -0.37
+        ],
+        "wins": "3/6"
+      }
+    }
+  },
+  "render-multi": {
+    "arms": {
+      "stock-default": {
+        "steady_ms": 2.6634,
+        "cum_ms": 3.0183,
+        "user_ms": 2.5625,
+        "sys_ms": 0.1042,
+        "ins_m": 15.262,
+        "cyc_m": 7.593,
+        "cpi": 0.498,
+        "pss_mib": 5.7,
+        "jit_kib": 108.9
+      },
+      "aa-stock": {
+        "steady_ms": 2.8509,
+        "cum_ms": 3.0257,
+        "user_ms": 2.7292,
+        "sys_ms": 0.125,
+        "ins_m": 15.262,
+        "cyc_m": 7.937,
+        "cpi": 0.52,
+        "pss_mib": 5.7,
+        "jit_kib": 108.9
+      },
+      "stock-fileovr": {
+        "steady_ms": 2.6786,
+        "cum_ms": 2.9597,
+        "user_ms": 2.5208,
+        "sys_ms": 0.1667,
+        "ins_m": 15.262,
+        "cyc_m": 7.649,
+        "cpi": 0.501,
+        "pss_mib": 5.7,
+        "jit_kib": 108.9
+      },
+      "v2-autobind": {
+        "steady_ms": 2.7822,
+        "cum_ms": 3.0624,
+        "user_ms": 2.6042,
+        "sys_ms": 0.125,
+        "ins_m": 15.262,
+        "cyc_m": 7.833,
+        "cpi": 0.513,
+        "pss_mib": 8.16,
+        "jit_kib": 108.9
+      },
+      "v3-disabled": {
+        "steady_ms": 2.7236,
+        "cum_ms": 3.0869,
+        "user_ms": 2.5833,
+        "sys_ms": 0.1667,
+        "ins_m": 15.262,
+        "cyc_m": 7.659,
+        "cpi": 0.502,
+        "pss_mib": 5.93,
+        "jit_kib": 108.9
+      },
+      "v3-lookup": {
+        "steady_ms": 2.7352,
+        "cum_ms": 3.0317,
+        "user_ms": 2.5625,
+        "sys_ms": 0.1667,
+        "ins_m": 15.262,
+        "cyc_m": 7.68,
+        "cpi": 0.503,
+        "pss_mib": 5.93,
+        "jit_kib": 108.9
+      },
+      "v3-autobind": {
+        "steady_ms": 2.8344,
+        "cum_ms": 3.1309,
+        "user_ms": 2.625,
+        "sys_ms": 0.1875,
+        "ins_m": 15.262,
+        "cyc_m": 7.806,
+        "cpi": 0.511,
+        "pss_mib": 5.93,
+        "jit_kib": 108.9
+      }
+    },
+    "contrasts": {
+      "aa-stock_vs_stock-default": {
+        "desc": "A/A stock control",
+        "steady_cpu": [
+          -6.57,
+          -16.12,
+          1.85
+        ],
+        "cum_cpu": [
+          -0.19,
+          -7.42,
+          6.04
+        ],
+        "steady_ins": [
+          -0.0,
+          -0.0,
+          0.0
+        ],
+        "steady_cyc": [
+          -4.33,
+          -8.68,
+          -0.62
+        ],
+        "wins": "2/6"
+      },
+      "stock-fileovr_vs_stock-default": {
+        "desc": "Stock opcache.enable_file_override=1",
+        "steady_cpu": [
+          -0.71,
+          -3.87,
+          2.37
+        ],
+        "cum_cpu": [
+          1.85,
+          -1.5,
+          5.52
+        ],
+        "steady_ins": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "steady_cyc": [
+          -0.74,
+          -2.22,
+          0.81
+        ],
+        "wins": "3/6"
+      },
+      "v3-disabled_vs_stock-default": {
+        "desc": "v3 disabled (CK15_AUTOBIND=0)",
+        "steady_cpu": [
+          -2.09,
+          -7.21,
+          1.4
+        ],
+        "cum_cpu": [
+          -2.11,
+          -8.39,
+          3.01
+        ],
+        "steady_ins": [
+          -0.01,
+          -0.01,
+          -0.01
+        ],
+        "steady_cyc": [
+          -0.83,
+          -2.34,
+          0.54
+        ],
+        "wins": "3/6"
+      },
+      "v3-lookup_vs_v3-disabled": {
+        "desc": "v3 lookup-only overhead",
+        "steady_cpu": [
+          -0.24,
+          -3.31,
+          2.92
+        ],
+        "cum_cpu": [
+          1.92,
+          -3.33,
+          6.87
+        ],
+        "steady_ins": [
+          -0.0,
+          -0.0,
+          -0.0
+        ],
+        "steady_cyc": [
+          -0.17,
+          -2.71,
+          1.98
+        ],
+        "wins": "3/6"
+      },
+      "v3-autobind_vs_stock-default": {
+        "desc": "v3 AUTO-BIND vs stock-default",
+        "steady_cpu": [
+          -5.87,
+          -15.23,
+          0.18
+        ],
+        "cum_cpu": [
+          -3.6,
+          -9.67,
+          1.06
+        ],
+        "steady_ins": [
+          -0.01,
+          -0.01,
+          -0.01
+        ],
+        "steady_cyc": [
+          -2.68,
+          -6.36,
+          0.38
+        ],
+        "wins": "2/6"
+      },
+      "v3-autobind_vs_stock-fileovr": {
+        "desc": "v3 AUTO-BIND vs stock file_override=1",
+        "steady_cpu": [
+          -5.13,
+          -15.28,
+          0.76
+        ],
+        "cum_cpu": [
+          -5.55,
+          -9.91,
+          -1.53
+        ],
+        "steady_ins": [
+          -0.01,
+          -0.01,
+          -0.01
+        ],
+        "steady_cyc": [
+          -1.93,
+          -6.23,
+          1.22
+        ],
+        "wins": "3/6"
+      },
+      "v3-autobind_vs_v3-disabled": {
+        "desc": "v3 AUTO-BIND vs same-binary disabled",
+        "steady_cpu": [
+          -3.7,
+          -7.48,
+          -1.05
+        ],
+        "cum_cpu": [
+          -1.46,
+          -5.48,
+          2.6
+        ],
+        "steady_ins": [
+          0.0,
+          -0.0,
+          0.0
+        ],
+        "steady_cyc": [
+          -1.84,
+          -4.37,
+          0.5
+        ],
+        "wins": "1/6"
+      },
+      "v3-autobind_vs_v2-autobind": {
+        "desc": "v3 vs v2 (direct C link gain)",
+        "steady_cpu": [
+          -1.53,
+          -7.25,
+          3.39
+        ],
+        "cum_cpu": [
+          -2.22,
+          -5.17,
+          0.96
+        ],
+        "steady_ins": [
+          -0.0,
+          -0.0,
+          -0.0
+        ],
+        "steady_cyc": [
+          0.34,
+          -2.89,
+          4.21
+        ],
+        "wins": "2/6"
+      }
+    }
+  }
+}

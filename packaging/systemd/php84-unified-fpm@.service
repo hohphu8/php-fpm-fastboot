@@ -1,0 +1,17 @@
+[Unit]
+Description=PHP 8.4 Unified v5 FPM Pool (%i)
+After=network.target mariadb.service mysql.service redis-server.service
+
+[Service]
+Type=simple
+RuntimeDirectory=php84-unified-v5
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+ExecStart=/opt/php84-unified-v5/sbin/php-fpm --nodaemonize --fpm-config /etc/php84-unified-v5/pools/%i.conf -c /etc/php84-unified-v5/php.ini
+ExecReload=/bin/kill -USR2 $MAINPID
+Restart=on-failure
+RestartSec=2
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

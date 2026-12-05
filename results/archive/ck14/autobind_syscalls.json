@@ -1,0 +1,22 @@
+{
+  "orders": {
+    "total": 39.9,
+    "fs_probe": 5.0,
+    "access": 3.0
+  },
+  "orders-summary": {
+    "total": 36.8,
+    "fs_probe": 5.0,
+    "access": 3.0
+  },
+  "symfony": {
+    "total": 74.5,
+    "fs_probe": 30.0,
+    "access": 10.0
+  },
+  "symfony-report": {
+    "total": 74.0,
+    "fs_probe": 30.0,
+    "access": 10.0
+  }
+}

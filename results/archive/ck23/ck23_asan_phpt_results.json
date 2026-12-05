@@ -1,0 +1,33 @@
+{
+  "asan_mysqli_reset": "PASS",
+  "asan_autobind_v5": {
+    "status": "PASS",
+    "reqs": 12,
+    "pid_intact": true
+  },
+  "asan_laravel12": {
+    "status": "PASS",
+    "reqs": 24,
+    "pid_intact": true
+  },
+  "asan_symfony74": {
+    "status": "PASS",
+    "reqs": 24,
+    "pid_intact": true
+  },
+  "asan_wp_mariadb": {
+    "status": "PASS",
+    "reqs": 20,
+    "pid_intact": true
+  },
+  "asan_wp_mariadb_redis": {
+    "status": "PASS",
+    "reqs": 20,
+    "pid_intact": true
+  },
+  "phpt": {
+    "passed": 1695,
+    "failed": 0,
+    "rc": 0
+  }
+}

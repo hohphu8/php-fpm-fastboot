@@ -1,0 +1,9 @@
+[Unit]
+Description=Collect CK29 production telemetry for php84-unified-fpm pools
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/php84-unified-v5/bin/collect_telemetry.py
+Nice=10
+IOSchedulingClass=idle
