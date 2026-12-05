@@ -1,104 +1,100 @@
 # php-fpm-fastboot
 
-**Status: Experimental / Systems Research.** This repository contains engine patches, verification suites, compatibility studies, and benchmarks for reducing per-request bootstrap overhead in PHP-FPM (PHP 8.4.28 and PHP 8.7-dev) while keeping PHP-FPM's shared-nothing request isolation.
+[![CI](https://github.com/hohphu8/php-fpm-fastboot/actions/workflows/ci.yml/badge.svg)](https://github.com/hohphu8/php-fpm-fastboot/actions/workflows/ci.yml)
+[![Pre-Release](https://img.shields.io/github/v/release/hohphu8/php-fpm-fastboot?include_prereleases)](https://github.com/hohphu8/php-fpm-fastboot/releases)
 
-All C patches are generic and contain zero hardcoded framework or library names (no references to Composer, Laravel, Symfony, or WordPress).
+**Status: Experimental / Systems Research (not recommended for general production use).**
 
-## Components
+Engine-level patches for PHP-FPM (PHP 8.4.28, plus standalone Auto-Bind for PHP 8.7-dev) exploring how to cut per-request framework bootstrap overhead while keeping PHP-FPM's shared-nothing request isolation and existing Nginx/Apache + FPM setup.
 
-1. **Auto-Bind (`opcache.autobind = 1`)**
-   - Speculative autoload binding inside OPcache for PHP 8.4 (`patches/php84/autobind.patch`, 67 KB, 8 files) and PHP 8.7-dev (`patches/php87/autobind.patch`, 69 KB, 8 files).
-   - Uses a conservative recursive opcode/builtin purity verifier (strict allowlist), an O(1) Copy-on-Write pointer-pin guard (`GC_TRY_ADDREF`) for within-request array validation, a full-content 64-bit recursive fingerprint across requests, and `zend_cwd_epoch` plus `include_path` guards.
-   - Works on Composer 2 `ClassLoader` as well as custom non-Composer PSR-4 autoloaders. Stateful autoloaders are detected and fall back to stock PHP.
+All C patches are generic and contain zero hardcoded framework or library names (verified on every push by the `patch-hygiene-audit` CI job).
 
-2. **Pre-Booted Request Snapshot (`opcache.snapshot_boot = /path/to/boot.php`)**
-   - Included in the unified PHP 8.4 FPM patch (`patches/php84/unified_stack.patch`, 124 KB, 23 files).
-   - Boots an application once per FPM worker, validates `live_resources == 0` and an audited `zend_class_entry*` plus `handlers` allowlist, captures allocated pages across up to 16 `zend_mm_heap` chunks (32 MiB) plus engine globals, and restores in-place post-response in 16-34 us.
-   - Tracks captured objects with `IS_OBJ_SNAPSHOT` in `zend_object.extra_flags` (immune to handle reuse), runs post-snapshot destructors with per-object exception isolation and 16-pass convergence, and recycles the worker fail-closed (`_exit(1)`) on restore or convergence failure.
+## What It Includes
 
-3. **Safe Persistent MySQL/MariaDB (`pdo_mysql.persistent_reset`, `mysqli.persistent_reset`)**
-   - Standalone patches (`patches/php84/pdo_persistent_reset.patch`, 3.9 KB; `patches/php84/mysqli_persistent_reset.patch`, 6.5 KB), also included in `unified_stack.patch`.
-   - Drains unread results and sends `COM_RESET_CONNECTION` (`0x1f`) post-response, paired with a non-blocking `poll(fd, 0)` liveness check on acquisition.
+1. **Auto-Bind (`opcache.autobind = 1`)**: Speculative autoload caching in OPcache with a conservative purity verifier and Copy-on-Write array guards. Modest gain on optimized Composer apps (5-10%), larger gain on unoptimized PSR-4 loaders (~28%).
+2. **Pre-Booted Request Snapshot (`opcache.snapshot_boot = /path/to/boot.php`)**: Boots an application once per FPM worker, snapshots the PHP heap and engine globals (only when zero live resources/sockets exist), and restores them in-place after each request (~16-34 us). Fail-closed: if restore or destructor cleanup fails, the worker exits and FPM respawns a fresh one.
+3. **Safe Persistent MySQL/MariaDB (`pdo_mysql.persistent_reset`, `mysqli.persistent_reset`)**: Sends `COM_RESET_CONNECTION` (`0x1f`) post-response and checks socket liveness with non-blocking `poll(fd, 0)` on reuse, wiping `@user_vars`, temp tables, `sql_mode`, and uncommitted transactions.
 
-## Quick Usage
+Implementation details, invariants, negative findings (including why JIT-based approaches failed), and hardening history are documented in [`docs/PAPER.md`](docs/PAPER.md).
 
-### Standalone Auto-Bind
-Apply `patches/php84/autobind.patch` on PHP 8.4.28 (or `patches/php87/autobind.patch` on PHP 8.7-dev):
+## Why Not FrankenPHP / Laravel Octane / RoadRunner?
 
-```ini
-[opcache]
-opcache.enable = 1
-opcache.autobind = 1
+This is the main trade-off the project explores. Worker-mode runtimes keep the PHP application alive across requests without resetting the heap. That is faster on worker-safe apps, but any unguarded `static` property, `$GLOBALS` write, mutated singleton, or `timezone`/`ini_set` call leaks across requests unless application code scrubs it.
+
+We ran an apples-to-apples PHP 8.4 comparison on the same machine (AMD EPYC-Genoa, 4 workers pinned to cores `2,3,4,5`, 3 interleaved rounds, strict HTTP 2xx, Caddy v2.10.2 frontend; raw JSON in [`results/latest/vs_frankenphp.json`](results/latest/vs_frankenphp.json), runner in [`verification/bench_vs_frankenphp.py`](verification/bench_vs_frankenphp.py)):
+
+### State Isolation (4 common PHP leak traps, 1 worker, no manual scrubbing)
+
+| Runtime | `static` prop | `$GLOBALS` | Mutated singleton | `timezone` / `ini_set` | Leaks |
+|---|---|---|---|---|---:|
+| Stock PHP-FPM 8.4.28 | Clean | Clean | Clean | Clean | **0 / 4** |
+| **php-fpm-fastboot Snapshot (8.4.28)** | Clean | Clean | Clean | Clean | **0 / 4** |
+| FrankenPHP 1.9.1 Classic (8.4.15) | Clean | Clean | Clean | Clean | **0 / 4** |
+| FrankenPHP 1.9.1 Worker (8.4.15) | Leaked | Leaked | Leaked | Leaked | **4 / 4** |
+
+### Head-to-Head Throughput (PHP 8.4, 4 pinned workers)
+
+| Scenario | Stock FPM 8.4 | FrankenPHP Classic (8.4) | php-fpm-fastboot (8.4) | FrankenPHP Worker (8.4) |
+|---|---:|---:|---:|---:|
+| Laravel 12 mixed (DB+Redis+Auth, `c=4`) | 567.7 RPS (1.00x) | 543.6 RPS (0.96x) | 1,322.3 RPS (2.33x) | **1,494.3 RPS (2.63x)** |
+| Laravel 12 mixed (saturation, `c=16`) | 689.4 RPS (1.00x) | 634.5 RPS (0.92x) | 1,587.2 RPS (2.30x) | **2,206.6 RPS (3.20x)** |
+| WordPress 7.1.5 post (MariaDB, `c=4`) | 75.8 RPS (1.00x) | 70.5 RPS (0.93x) | **114.0 RPS (1.50x)** | Unsupported (mutable globals) |
+| WordPress 7.1.5 REST (MariaDB, `c=4`) | 112.6 RPS (1.00x) | 109.4 RPS (0.97x) | **182.1 RPS (1.62x)** | Unsupported (mutable globals) |
+
+**Honest takeaway:**
+- If your application is already written and audited for Octane/worker mode and you can run Caddy, **use FrankenPHP Worker Mode**. It is 13-39% faster than `php-fpm-fastboot` on Laravel (embedded in-process, no FastCGI IPC, no heap restore, no `COM_RESET_CONNECTION`) and does not require maintaining a custom PHP build.
+- `php-fpm-fastboot` targets the middle ground: apps that need PHP-FPM's shared-nothing isolation, existing Nginx/Apache + FPM infrastructure, or codebases that cannot run in worker mode (such as WordPress or legacy PHP with mutable globals/singletons).
+
+## Known Risks & Limitations
+
+- **Heap snapshot risk**: Restoring PHP's allocator heap inside the engine is invasive. Any missed piece of request state is a potential cross-request data leak, not just a crash. Treat this as experimental until long-running production soak data (currently in progress across 13 pools) is complete.
+- **Custom PHP maintenance**: Running patched PHP means rebasing onto upstream PHP security releases yourself. See [`docs/MAINTENANCE.md`](docs/MAINTENANCE.md) and [`packaging/rebase_upstream_php.py`](packaging/rebase_upstream_php.py).
+- **Immutable deploy model**: Snapshot captures boot-time code, config, and `.env`. Any deployment that changes files must restart the FPM pool.
+- **NTS only**: Auto-Bind and Snapshot are disabled at compile time under `--enable-zts` (ZTS builds compile cleanly and keep Persistent DB Reset).
+- **Single-machine lab benchmarks**: All throughput numbers so far come from one bare-metal Linux 6.8 host with synthetic mixed workloads, not independent third-party audits.
+
+## Quick Try (Docker or `.deb`)
+
+Pre-built Ubuntu 24.04 `.deb` packages and `SHA256SUMS` are published on [GitHub Releases](https://github.com/hohphu8/php-fpm-fastboot/releases). You can also build and test locally with Docker (bundles default `php.ini` and `php-fpm.conf` listening on port `9000`):
+
+```bash
+docker build -f packaging/Dockerfile -t php-fpm-fastboot:8.4.28 .
+
+# Check FPM config and verify fastboot directives are active
+docker run --rm php-fpm-fastboot:8.4.28 \
+  php84-unified -c /etc/php84-unified-v5/php.ini -d opcache.enable_cli=1 -r '
+    var_dump(
+      opcache_get_configuration()["directives"]["opcache.autobind"],
+      ini_get("pdo_mysql.persistent_reset"),
+      ini_get("mysqli.persistent_reset")
+    );
+  '
+
+# Start PHP-FPM on port 9000 (Auto-Bind + Persistent DB Reset, zero app edits)
+docker run -p 9000:9000 -v /path/to/app:/var/www/html php-fpm-fastboot:8.4.28
 ```
 
-### Standalone Safe Persistent PDO / mysqli
-Apply `patches/php84/pdo_persistent_reset.patch` and/or `patches/php84/mysqli_persistent_reset.patch` on PHP 8.4.28:
+To build from PHP 8.4.28 source directly, apply `patches/php84/unified_stack.patch` (or standalone `autobind.patch`, `pdo_persistent_reset.patch`, `mysqli_persistent_reset.patch`). Full FPM pool and Snapshot setup steps are in [`packaging/README.md`](packaging/README.md).
 
-```ini
-pdo_mysql.persistent_reset = 1
-mysqli.persistent_reset = 1
-```
+## Additional Benchmarks & Verification
 
-### Unified PHP 8.4 FPM Stack
-Apply `patches/php84/unified_stack.patch` on PHP 8.4.28:
+Public GitHub Actions CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs 4 jobs on every push: patch hygiene audit, NTS build + official/native PHPT + soundness gates + differential stock-vs-snapshot PHPT, ZTS compile check, and real MariaDB 11.4 persistent DB reset tests.
 
-```ini
-pdo_mysql.persistent_reset = 1
-mysqli.persistent_reset = 1
-php_admin_value[opcache.autobind] = 1
-php_admin_value[opcache.snapshot_boot] = /path/to/app_boot.php
-```
+| Suite | Scope | Result | Artifact / Runner |
+|---|---|---|---|
+| Soundness & Lifecycle Gates | Auto-Bind purity, COW, PHP 8.4 hooks/lazy objects, Snapshot restore/dtor fail-closed | 30/30 PASS (Release & ASan+UBSan) | [`gates_asan.json`](results/latest/gates_asan.json) / [`verify_gates.py`](verification/verify_gates.py) |
+| Differential PHPT (Stock vs Snapshot) | Engine behavior parity incl. `--CLEAN--` under ASan+UBSan | 216/216 PASS | [`diff_phpt_asan.json`](results/latest/diff_phpt_asan.json) / [`verify_diff_phpt_snapshot.py`](verification/verify_diff_phpt_snapshot.py) |
+| Persistent DB Reset (MariaDB 11.4) | `@user_vars`, temp tables, `sql_mode`, tx rollback, unread discard, `KILL` reconnect | 12/12 PASS (Release & ASan+UBSan) | [`persistent_db_asan.json`](results/latest/persistent_db_asan.json) / [`verify_persistent_db.py`](verification/verify_persistent_db.py) |
+| Native `.phpt` Suites | `opcache`, `pdo_mysql`, `mysqli` via `run-tests.php` | 9/9 PASS (Release & ASan+UBSan) | `tests/phpt/` |
+| Native Heap & FD Leak Soak | 2,500 reqs on 1 worker (PDO, DOM, Fiber, WeakMap, curl, dtor `fopen`) | `+0 KiB RssAnon`, `+0 FD` | [`soak_release.json`](results/latest/soak_release.json) / [`verify_native_leak_soak.py`](verification/verify_native_leak_soak.py) |
+| 9-Ecosystem Compatibility | Laravel, Symfony, WordPress, Custom PSR-4, Slim, CakePHP, CI4, Yii2, Drupal | 0 ASan errors (8/9 Snapshot, 1 safe decline) | [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) |
+| Full FPM A/B Benchmark (CPU + PMU) | Laravel 12, Symfony 7.4, WordPress 7.1.5, Custom PSR-4 (4 rounds) | 1.28x-2.14x RPS, -36% to -60% FPM CPU | [`post_hardening_bench.json`](results/latest/post_hardening_bench.json) / [`bench_post_hardening.py`](verification/bench_post_hardening.py) |
 
-Both `opcache.autobind` and `opcache.snapshot_boot` are `PHP_INI_SYSTEM` directives. When `opcache.snapshot_boot` is empty (default), FPM runs the standard stock request lifecycle.
+## Repository Layout
 
-## Contracts & Build Support
-
-- **NTS vs ZTS Support Matrix**:
-
-| Build Model | Auto-Bind | Request Snapshot | Persistent DB Reset | Notes |
-|---|---|---|---|---|
-| **NTS** (PHP-FPM / CLI) | Supported | Supported (FPM) | Supported | Primary target; verified on Release and ASan+UBSan+`ZEND_DEBUG` |
-| **ZTS** (Zend Thread Safety) | Disabled at compile time (`#ifndef ZTS`) | Disabled at compile time (`#ifdef ZTS`) | Supported | Verified with `--enable-zts` build (`0` errors, `0` warnings) and CI |
-
-- **Auto-Bind Filesystem Contract**: Target files are revalidated via `opcache.validate_timestamps` / `opcache.revalidate_freq` plus `zend_cwd_epoch` and `include_path` guards. In-place edits are picked up when `validate_timestamps=1`; introducing a new higher-priority shadowing file in an earlier search directory without touching the cached file requires `opcache_reset()` or a reload.
-- **Snapshot Immutable Deployment Contract**: Snapshot captures pre-booted application state (`boot.php`, `vendor/`, `config/`, `.env`, routes). Any deployment that modifies code, `.env`, or dependencies must restart the FPM pool (same operational model as Laravel Octane, FrankenPHP, and RoadRunner).
-
-## Benchmark Summary (Post-Hardening, PHP 8.4.28)
-
-Measured on native Linux 6.8 (AMD EPYC-Genoa, 4 static PHP-FPM workers pinned to cores `2,3,4,5`, OPcache + Tracing JIT ON, Composer `--no-dev -o -a`, real MariaDB 11.4.4 and Redis, 4 interleaved rounds per scenario, 0 HTTP errors).
-
-Raw JSON: [`results/latest/post_hardening_bench.json`](results/latest/post_hardening_bench.json) | Runner: [`verification/bench_post_hardening.py`](verification/bench_post_hardening.py)
-
-| Track & Scenario | Stock RPS | Fastboot RPS | Speedup (Wins) | p50 (ms) | FPM CPU (ms) | HW INS (M) |
-|---|---:|---:|---:|---:|---:|---:|
-| Auto-Bind / Custom PSR-4 (160 classes, c=4) | 4,660.0 | **5,965.9** | **1.28x** (4/4) | - | 0.63 -> 0.27 (-57.4%) | 1.02 -> 0.55 (-46.1%) |
-| Auto-Bind / Laravel 12 `-o -a` (cached, c=4) | 862.4 | **949.2** | **1.10x** (3/4) | - | 4.10 -> 3.76 (-8.4%) | 14.60 -> 13.93 (-4.6%) |
-| Auto-Bind / Symfony 7.4 `-o -a` (auth, c=4) | 1,136.0 | **1,193.1** | **1.05x** (3/4) | - | 2.91 -> 2.75 (-5.6%) | 7.85 -> 7.30 (-6.9%) |
-| Unified / Laravel 12 mixed (DB+Redis+Auth, c=4) | 594.3 | **1,190.0** | **2.00x** (4/4) | 6.30 -> 2.91 (-53.8%) | 5.47 -> 2.19 (-60.0%) | 18.29 -> 4.00 (-78.1%) |
-| Unified / Laravel 12 mixed (saturation, c=16) | 591.1 | **1,203.9** | **2.04x** (4/4) | 25.82 -> 12.45 (-51.8%) | 5.38 -> 2.15 (-60.0%) | 18.01 -> 3.87 (-78.5%) |
-| Unified / Symfony 7.4 auth (Security+DB, c=4) | 1,046.5 | **2,242.6** | **2.14x** (4/4) | 3.45 -> 1.48 (-57.1%) | 3.19 -> 1.34 (-58.1%) | 7.85 -> 3.05 (-61.1%) |
-| Unified / Symfony 7.4 mixed (Platform, c=4) | 933.4 | **1,847.1** | **1.98x** (4/4) | 3.83 -> 1.89 (-50.7%) | 3.68 -> 1.72 (-53.4%) | 9.22 -> 4.45 (-51.8%) |
-| Unified / WordPress 7.1.5 post (MariaDB, c=4) | 75.8 | **114.1** | **1.51x** (4/4) | 51.7 -> 33.8 (-34.6%) | 42.1 -> 26.6 (-36.8%) | 197.05 -> 102.11 (-48.2%) |
-| Unified / WordPress 7.1.5 REST (MariaDB, c=4) | 119.2 | **176.7** | **1.48x** (4/4) | 32.7 -> 21.9 (-33.0%) | 25.5 -> 16.4 (-35.7%) | 108.53 -> 62.16 (-42.7%) |
-
-## Verification & Compatibility
-
-- **Soundness & Lifecycle Gates** ([`verification/verify_gates.py`](verification/verify_gates.py)): **30/30 PASS** on Release ([`gates_release.json`](results/latest/gates_release.json)) and **30/30 PASS** on ASan+UBSan+`ZEND_DEBUG` ([`gates_asan.json`](results/latest/gates_asan.json)), including `direct_link > 0`, PHP 8.4 property hooks, lazy ghost/proxy lifecycle, destructor exception isolation, non-converging destructor fail-closed recycle, and universal sanitizer plus FPM error-log checks.
-- **Differential Stock-vs-Snapshot PHPT** ([`verification/verify_diff_phpt_snapshot.py`](verification/verify_diff_phpt_snapshot.py)): **216/216 STRICT PASS** under ASan+UBSan+`ZEND_DEBUG` (`0` failures, `clean_verified_on_snapshot=2`, constant worker PID; [`diff_phpt_asan.json`](results/latest/diff_phpt_asan.json)).
-- **Native Heap & FD Leak Soak** ([`verification/verify_native_leak_soak.py`](verification/verify_native_leak_soak.py)): 2,500 requests on a single worker with forced handle reuse, `fopen()` inside `__destruct()`, PDO, DOM, Fiber, WeakMap, and curl: **`+0 KiB RssAnon` (`+0.0 B/req`), `+0 FD`** ([`soak_release.json`](results/latest/soak_release.json)).
-- **Official PHPT Suites (`opcache.autobind=1`)**: PHP 8.4.28: **2,015/2,015 PASS**; PHP 8.7-dev: **2,195/2,195 Release PASS** and **1,133/1,133 ASan+UBSan PASS** (`0` failed).
-- **Persistent DB Reset Verification** ([`verification/verify_persistent_db.py`](verification/verify_persistent_db.py)): **12/12 PASS** against real MariaDB 11.4 across Release and ASan+UBSan+`ZEND_DEBUG` with and without Snapshot ([`persistent_db_asan.json`](results/latest/persistent_db_asan.json)), covering `@user_vars`, `TEMPORARY TABLE`, `SESSION sql_mode`, uncommitted transaction rollback, dirty unbuffered unread discard, and server-side `KILL` transparent reconnect for both `pdo_mysql` and `mysqli`.
-- **Native Upstream-Style `.phpt` Suites** (`tests/phpt/{opcache,pdo_mysql,mysqli}/`): 9 standalone `.phpt` tests runnable via `run-tests.php` (**9/9 PASS** on Release and ASan+UBSan+`ZEND_DEBUG`).
-- **9-Ecosystem Compatibility Matrix** ([`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md), [`results/latest/compat_matrix.json`](results/latest/compat_matrix.json)): Tested Laravel 12, Symfony 7.4, WordPress 7.1.5, Custom PSR-4, Slim 4.16.1, CakePHP 5.4.5, CodeIgniter 4.7.6, Yii 2.0.55, and Drupal 11.4.14 under Release and ASan+UBSan (`0` sanitizer errors across all 9; 8/9 full Snapshot pass; automatic safe fallback on Drupal 11 custom stream wrappers and CodeIgniter 4's stateful autoloader).
-- **CI & Release Automation**: [`.github/workflows/ci.yml`](.github/workflows/ci.yml) verifies patch hygiene, NTS build + official/native PHPT + gates + differential PHPT, ZTS build, and real MariaDB 11.4 persistent DB reset tests on every push; [`.github/workflows/release.yml`](.github/workflows/release.yml) builds Ubuntu 24.04 `.deb` packages (`SHA256SUMS`) and multi-stage Docker images on `v*` tags or manual dispatch.
-
-## Documentation & Layout
-
-- [`docs/PAPER.md`](docs/PAPER.md): Full technical paper (motivation, negative PAJIT findings, architecture, hardening rounds, benchmarks, compatibility study, and production validation plan).
-- [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md): 9-ecosystem compatibility boundary report.
-- [`docs/MAINTENANCE.md`](docs/MAINTENANCE.md): Upstream PHP security rebase workflow, versioning, rollback steps, and passive telemetry setup.
 - `patches/php84/`, `patches/php87/`: Active zero-hardcode patches (`patches/archive/` holds older iterations).
-- `tests/phpt/`: Native `php-src`-compatible `.phpt` test suites for `opcache`, `pdo_mysql`, and `mysqli`.
-- `verification/`: Active test, soak, compatibility, persistent DB, and benchmark scripts.
-- `packaging/`: Debian `.deb` builder, `Dockerfile`, systemd unit, external boot/entry templates, passive telemetry collector, and upstream rebase helper.
-- `results/latest/`: Current JSON verification and benchmark artifacts (`results/archive/` and `docs/archive/` preserve earlier experimental logs).
+- `tests/phpt/`: Upstream-style `.phpt` tests for `opcache`, `pdo_mysql`, and `mysqli`.
+- `verification/`: Gate suites, persistent DB tests, leak soak, compatibility harness, and benchmarks.
+- `packaging/`: `Dockerfile`, default Docker FPM configs, `.deb` builder, systemd unit, external boot/entry templates, passive telemetry scripts, and rebase helper.
+- `docs/`: [`PAPER.md`](docs/PAPER.md), [`COMPATIBILITY.md`](docs/COMPATIBILITY.md), [`MAINTENANCE.md`](docs/MAINTENANCE.md).
+- `results/latest/`: Raw JSON verification and benchmark artifacts.
