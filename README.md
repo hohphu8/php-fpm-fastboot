@@ -87,6 +87,7 @@ Public GitHub Actions CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)
 | Persistent DB Reset (MariaDB 11.4) | `@user_vars`, temp tables, `sql_mode`, tx rollback, unread discard, `KILL` reconnect | 12/12 PASS (Release & ASan+UBSan) | [`persistent_db_asan.json`](results/latest/persistent_db_asan.json) / [`verify_persistent_db.py`](verification/verify_persistent_db.py) |
 | Native `.phpt` Suites | `opcache`, `pdo_mysql`, `mysqli` via `run-tests.php` | 9/9 PASS (Release & ASan+UBSan) | `tests/phpt/` |
 | Native Heap & FD Leak Soak | 2,500 reqs on 1 worker (PDO, DOM, Fiber, WeakMap, curl, dtor `fopen`) | `+0 KiB RssAnon`, `+0 FD` | [`soak_release.json`](results/latest/soak_release.json) / [`verify_native_leak_soak.py`](verification/verify_native_leak_soak.py) |
+| Live Production Soak (Day 8) | 13 FPM pools (42 workers), 201.18h continuous uptime, ~59.6K reqs | 0 crashes, 0 restore fails, 0 declines, `+0 FD`, flat RSS | [`prod_day7_report.json`](results/latest/prod_day7_report.json) |
 | 9-Ecosystem Compatibility | Laravel, Symfony, WordPress, Custom PSR-4, Slim, CakePHP, CI4, Yii2, Drupal | 0 ASan errors (8/9 Snapshot, 1 safe decline) | [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) |
 | Full FPM A/B Benchmark (CPU + PMU) | Laravel 12, Symfony 7.4, WordPress 7.1.5, Custom PSR-4 (4 rounds) | 1.28x-2.14x RPS, -36% to -60% FPM CPU | [`post_hardening_bench.json`](results/latest/post_hardening_bench.json) / [`bench_post_hardening.py`](verification/bench_post_hardening.py) |
 

@@ -136,10 +136,15 @@ Across Laravel 12, Symfony 7.4, WordPress 7.1.5, Custom PSR-4, Slim 4.16.1, Cake
 To supplement synthetic benchmarks and sanitizer tests with real operational evidence, the frozen runtime is deployed across 13 live PHP-FPM pools (42 workers) monitored every 5 minutes by `packaging/telemetry/collect_telemetry.py`.
 
 - **Day-0 Baseline** ([`results/latest/prod_day0_baseline.json`](../results/latest/prod_day0_baseline.json)): 13/13 pools active, 42 workers, 0 unexpected worker churn, 0 signal exits, 0 snapshot declines, 0 fatal snapshot errors, 6 open FDs per worker.
-- **Validation Milestones** (code-frozen during observation):
-  - **Day 7 (Stability)**: Confirm 0 unexpected crashes, 0 restore failures, 0 unexpected declines, flat RSS and FD trends.
+- **Day-7 / Day-8 Stability Checkpoint (201.18 hours, PASS)** ([`results/latest/prod_day7_report.json`](../results/latest/prod_day7_report.json)):
+  - **Window**: `2026-12-05T04:08:32Z` to `2026-12-13T13:19:25Z` (`201.18` continuous hours, `2,416` 5-minute samples, `13/13` pools active, `42/42` workers unchanged PIDs).
+  - **Traffic**: `42,423` tracked requests across 12 mapped pools (plus `17,194` requests with `0` HTTP 5xx on `pool_05`, whose Nginx log mapping was corrected at Day 8; `~59,617` total production requests).
+  - **Stability & Isolation Counters**: `0` unexpected worker churn, `0` master restarts, `0` signal exits (`SIGSEGV`/`SIGBUS`/OOM), `0` fatal snapshot restore failures, `0` snapshot declines, `0` FPM error-log lines across all 13 pools post-deploy.
+  - **Memory & File Descriptors**: `RssAnon` remained flat or decreased via kernel reclaim on all 13 pools; open FDs stayed constant at `6 -> 6` on every pool (`+0 FD`).
+  - **HTTP 5xx**: `10` total (`0.0236%`), all isolated to one pool (`pool_13`) caused by an external crawler requesting an unrendered JS template string (`${ch.number}`) on an integer route (confirmed present prior to deployment); `0` HTTP 502/504/runtime errors across all 13 pools.
+- **Remaining Milestones** (code-frozen during observation):
   - **Day 14 (Reliability)**: Verify real traffic across sessions, authentication, database transactions, uploads, Redis, cron, and deployment restarts.
-  - **Day 30 (Production Evidence)**: Append anonymized 30-day multi-million-request production telemetry report.
+  - **Day 30 (Production Evidence)**: Append anonymized 30-day production telemetry report.
 
 ---
 
