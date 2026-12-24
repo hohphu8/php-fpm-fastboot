@@ -7,16 +7,16 @@ on:
   workflow_dispatch:
     inputs:
       package_version:
-        description: 'Debian package version (e.g. 8.4.28-1)'
+        description: 'Debian package version (e.g. 8.4.29-1)'
         required: false
-        default: '8.4.28-1'
+        default: '8.4.29-1'
 
 permissions:
   contents: write
   packages: write
 
 env:
-  PHP_VERSION: "8.4.28"
+  PHP_VERSION: "8.4.29"
 
 jobs:
   build-deb:
@@ -35,7 +35,7 @@ jobs:
               PKG_VER="${PHP_VERSION}-${RAW}"
             fi
           else
-            PKG_VER="${{ inputs.package_version || '8.4.28-1' }}"
+            PKG_VER="${{ inputs.package_version || '8.4.29-1' }}"
           fi
           echo "pkg_ver=${PKG_VER}" >> "$GITHUB_OUTPUT"
           echo "Resolved Debian package version: ${PKG_VER}"
@@ -131,8 +131,8 @@ jobs:
           Installed-Size: ${SIZE_KIB}
           Depends: libc6, libcurl4t64, libfreetype6, libicu74, libjpeg-turbo8, libonig5, libpng16-16t64, libsodium23, libsqlite3-0, libssl3t64, libwebp7, libxml2, libzip4t64, zlib1g
           Maintainer: Ho Hoang Phu <hohoangphu@slatepx.com>
-          Description: PHP 8.4.28 Fastboot Runtime (Auto-Bind + Snapshot + Safe Persistent DB)
-           Side-by-side PHP 8.4.28 runtime installed under /opt/php84-unified-v5 with
+          Description: PHP 8.4.29 Fastboot Runtime (Auto-Bind + Snapshot + Safe Persistent DB)
+           Side-by-side PHP 8.4.29 runtime installed under /opt/php84-unified-v5 with
            speculative autoload binding (opcache.autobind), pre-booted engine snapshots
            (opcache.snapshot_boot), and COM_RESET_CONNECTION persistent DB guards.
           CTRL

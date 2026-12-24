@@ -7,7 +7,7 @@ on:
     branches: [ main ]
 
 env:
-  PHP_VERSION: "8.4.28"
+  PHP_VERSION: "8.4.29"
 
 jobs:
   patch-hygiene-audit:

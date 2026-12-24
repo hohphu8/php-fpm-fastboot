@@ -142,9 +142,13 @@ To supplement synthetic benchmarks and sanitizer tests with real operational evi
   - **Stability & Isolation Counters**: `0` unexpected worker churn, `0` master restarts, `0` signal exits (`SIGSEGV`/`SIGBUS`/OOM), `0` fatal snapshot restore failures, `0` snapshot declines, `0` FPM error-log lines across all 13 pools post-deploy.
   - **Memory & File Descriptors**: `RssAnon` remained flat or decreased via kernel reclaim on all 13 pools; open FDs stayed constant at `6 -> 6` on every pool (`+0 FD`).
   - **HTTP 5xx**: `10` total (`0.0236%`), all isolated to one pool (`pool_13`) caused by an external crawler requesting an unrendered JS template string (`${ch.number}`) on an integer route (confirmed present prior to deployment); `0` HTTP 502/504/runtime errors across all 13 pools.
-- **Remaining Milestones** (code-frozen during observation):
-  - **Day 14 (Reliability)**: Verify real traffic across sessions, authentication, database transactions, uploads, Redis, cron, and deployment restarts.
-  - **Day 30 (Production Evidence)**: Append anonymized 30-day production telemetry report.
+- **Day-14 / Day-19 Pre-Upgrade Checkpoint (459.71 hours on PHP 8.4.28, PASS)** ([`results/latest/prod_day19_8428_report.json`](../results/latest/prod_day19_8428_report.json)):
+  - **Window**: `2026-12-05T04:08:32Z` to `2026-12-24T07:51:20Z` (`459.71` continuous hours, `5,515` samples, `13/13` pools active, `0` master restarts).
+  - **Traffic**: `185,112` tracked requests across all 13 pools (`12/13` pools recorded `0` HTTP 5xx; `105` app-level HTTP 500s on `pool_13`, `0.0567%` overall, `0` runtime 502/504 errors).
+  - **Stability & Deployment Lifecycle**: `0` signal exits, `0` fatal snapshot restore failures, `0` snapshot declines, `0` FPM error/warning lines across all 13 pools, `+0 FD` (`6 -> 6` on all 13 pools), flat `RssAnon` (`1.8-10.9 MiB/worker`). Four intentional `systemctl reload` (`SIGUSR2` `execvp`) deploys on `pool_02` (`churn=16` = 4 workers x 4 reloads) inherited the listening socket cleanly with zero dropped requests or snapshot declines.
+  - **Real Upstream Security Rebase (`8.4.28 -> 8.4.29`)**: Following the December 17, 2026 PHP security release (`CVE-2026-150691` OPcache JIT, `CVE-2026-150739`, `CVE-2024-8928`), all 4 active patches (`autobind.patch`, `pdo_persistent_reset.patch`, `mysqli_persistent_reset.patch`, `unified_stack.patch`) applied cleanly to `php-8.4.29.tar.xz` with `0` hunk conflicts and passed full CI verification before upgrading the 13 production pools in place.
+- **Remaining Milestone**:
+  - **Day 30 (Production Evidence)**: Append anonymized 30-day production telemetry report covering both the initial `8.4.28` window and post-upgrade `8.4.29` operation.
 
 ---
 

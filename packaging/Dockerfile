@@ -1,4 +1,4 @@
-# Multi-stage Dockerfile for PHP 8.4.28 Unified v5 Stack (Auto-Bind v5 + Snapshot v2+ + Safe Persistent PDO/mysqli)
+# Multi-stage Dockerfile for PHP 8.4.29 Unified v5 Stack (Auto-Bind v5 + Snapshot v2+ + Safe Persistent PDO/mysqli)
 FROM ubuntu:24.04 AS builder
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -11,9 +11,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /build
 COPY patches/php84/unified_stack.patch /build/unified_stack.patch
 
-RUN curl -fsSL https://www.php.net/distributions/php-8.4.28.tar.xz -o php.tar.xz \
+RUN curl -fsSL https://www.php.net/distributions/php-8.4.29.tar.xz -o php.tar.xz \
     && tar -xf php.tar.xz \
-    && mv php-8.4.28 php-src \
+    && mv php-8.4.29 php-src \
     && cd php-src \
     && patch -p1 < /build/unified_stack.patch \
     && CC=clang CFLAGS="-O2 -g -fno-omit-frame-pointer" ./configure \

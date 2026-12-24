@@ -5,7 +5,7 @@
 
 **Status: Experimental / Systems Research (not recommended for general production use).**
 
-Engine-level patches for PHP-FPM (PHP 8.4.28, plus standalone Auto-Bind for PHP 8.7-dev) exploring how to cut per-request framework bootstrap overhead while keeping PHP-FPM's shared-nothing request isolation and existing Nginx/Apache + FPM setup.
+Engine-level patches for PHP-FPM (PHP 8.4.29, plus standalone Auto-Bind for PHP 8.7-dev) exploring how to cut per-request framework bootstrap overhead while keeping PHP-FPM's shared-nothing request isolation and existing Nginx/Apache + FPM setup.
 
 All C patches are generic and contain zero hardcoded framework or library names (verified on every push by the `patch-hygiene-audit` CI job).
 
@@ -58,10 +58,10 @@ We ran an apples-to-apples PHP 8.4 comparison on the same machine (AMD EPYC-Geno
 Pre-built Ubuntu 24.04 `.deb` packages and `SHA256SUMS` are published on [GitHub Releases](https://github.com/hohphu8/php-fpm-fastboot/releases). You can also build and test locally with Docker (bundles default `php.ini` and `php-fpm.conf` listening on port `9000`):
 
 ```bash
-docker build -f packaging/Dockerfile -t php-fpm-fastboot:8.4.28 .
+docker build -f packaging/Dockerfile -t php-fpm-fastboot:8.4.29 .
 
 # Check FPM config and verify fastboot directives are active
-docker run --rm php-fpm-fastboot:8.4.28 \
+docker run --rm php-fpm-fastboot:8.4.29 \
   php84-unified -c /etc/php84-unified-v5/php.ini -d opcache.enable_cli=1 -r '
     var_dump(
       opcache_get_configuration()["directives"]["opcache.autobind"],
@@ -71,10 +71,10 @@ docker run --rm php-fpm-fastboot:8.4.28 \
   '
 
 # Start PHP-FPM on port 9000 (Auto-Bind + Persistent DB Reset, zero app edits)
-docker run -p 9000:9000 -v /path/to/app:/var/www/html php-fpm-fastboot:8.4.28
+docker run -p 9000:9000 -v /path/to/app:/var/www/html php-fpm-fastboot:8.4.29
 ```
 
-To build from PHP 8.4.28 source directly, apply `patches/php84/unified_stack.patch` (or standalone `autobind.patch`, `pdo_persistent_reset.patch`, `mysqli_persistent_reset.patch`). Full FPM pool and Snapshot setup steps are in [`packaging/README.md`](packaging/README.md).
+To build from PHP 8.4.29 source directly, apply `patches/php84/unified_stack.patch` (or standalone `autobind.patch`, `pdo_persistent_reset.patch`, `mysqli_persistent_reset.patch`). Full FPM pool and Snapshot setup steps are in [`packaging/README.md`](packaging/README.md).
 
 ## Additional Benchmarks & Verification
 
@@ -87,7 +87,8 @@ Public GitHub Actions CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)
 | Persistent DB Reset (MariaDB 11.4) | `@user_vars`, temp tables, `sql_mode`, tx rollback, unread discard, `KILL` reconnect | 12/12 PASS (Release & ASan+UBSan) | [`persistent_db_asan.json`](results/latest/persistent_db_asan.json) / [`verify_persistent_db.py`](verification/verify_persistent_db.py) |
 | Native `.phpt` Suites | `opcache`, `pdo_mysql`, `mysqli` via `run-tests.php` | 9/9 PASS (Release & ASan+UBSan) | `tests/phpt/` |
 | Native Heap & FD Leak Soak | 2,500 reqs on 1 worker (PDO, DOM, Fiber, WeakMap, curl, dtor `fopen`) | `+0 KiB RssAnon`, `+0 FD` | [`soak_release.json`](results/latest/soak_release.json) / [`verify_native_leak_soak.py`](verification/verify_native_leak_soak.py) |
-| Live Production Soak (Day 8) | 13 FPM pools (42 workers), 201.18h continuous uptime, ~59.6K reqs | 0 crashes, 0 restore fails, 0 declines, `+0 FD`, flat RSS | [`prod_day7_report.json`](results/latest/prod_day7_report.json) |
+| Live Production Soak (Day 19, 8.4.28) | 13 FPM pools (42 workers), 459.71h uptime, 185,112 reqs + `SIGUSR2` reloads | 0 crashes, 0 restore fails, 0 declines, `+0 FD`, flat RSS | [`prod_day19_8428_report.json`](results/latest/prod_day19_8428_report.json) |
+| Upstream Security Rebase (`8.4.28 -> 8.4.29`) | Dec 17, 2026 PHP security release (`CVE-2026-150691` OPcache JIT, etc.) | 4/4 patches applied cleanly (0 hunk conflicts), full CI green | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) |
 | 9-Ecosystem Compatibility | Laravel, Symfony, WordPress, Custom PSR-4, Slim, CakePHP, CI4, Yii2, Drupal | 0 ASan errors (8/9 Snapshot, 1 safe decline) | [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) |
 | Full FPM A/B Benchmark (CPU + PMU) | Laravel 12, Symfony 7.4, WordPress 7.1.5, Custom PSR-4 (4 rounds) | 1.28x-2.14x RPS, -36% to -60% FPM CPU | [`post_hardening_bench.json`](results/latest/post_hardening_bench.json) / [`bench_post_hardening.py`](verification/bench_post_hardening.py) |
 

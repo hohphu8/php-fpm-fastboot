@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""CK24: Build & Package Production-Ready `php84-unified-v5` (PHP 8.4.28 + Auto-Bind v5 +
+r"""CK24: Build & Package Production-Ready `php84-unified-v5` (PHP 8.4.29 + Auto-Bind v5 +
 Engine-Level Snapshot v2+ + Safe Persistent PDO + Safe Persistent mysqli, 0% hardcode)
 with 100% extension parity with aaPanel PHP 8.4 (`gd`+jpeg/freetype/webp, `sodium`, `soap`,
 `ftp`, `gettext`, `shmop`, `sysvsem`, `fileinfo`, `exif`, `intl`, `bcmath`, `mbstring`,
@@ -10,7 +10,7 @@ Outputs:
   - Installed runtime : `/opt/php84-unified-v5`
   - Config & templates: `/etc/php84-unified-v5`
   - Systemd template  : `/etc/systemd/system/php84-unified-fpm@.service`
-  - Debian package    : `/opt/pab-lab/packages/php84-unified-v5_8.4.28-1_amd64.deb`
+  - Debian package    : `/opt/pab-lab/packages/php84-unified-v5_8.4.29-1_amd64.deb`
 """
 import os
 import shutil
@@ -320,14 +320,14 @@ def main():
     # Calculate installed size in KiB
     size_kib = int(subprocess.check_output(['du', '-sk', str(PKG_STAGE)], text=True).split()[0])
     (PKG_STAGE / 'DEBIAN/control').write_text(f"""Package: php84-unified-v5
-Version: 8.4.28-1
+Version: 8.4.29-1
 Section: php
 Priority: optional
 Architecture: amd64
 Installed-Size: {size_kib}
 Maintainer: Ho Hoang Phu <hohoangphu@slatepx.com>
-Description: PHP 8.4.28 Unified v5 Runtime (Auto-Bind v5 + Snapshot v2+ + Safe Persistent PDO/mysqli)
- Drop-in side-by-side PHP 8.4.28 runtime installed under /opt/php84-unified-v5 with
+Description: PHP 8.4.29 Unified v5 Runtime (Auto-Bind v5 + Snapshot v2+ + Safe Persistent PDO/mysqli)
+ Drop-in side-by-side PHP 8.4.29 runtime installed under /opt/php84-unified-v5 with
  zero-hardcode Auto-Bind v5, Multi-Chunk Engine-Level Pre-Booted Request Snapshot v2+,
  Safe Persistent PDO (COM_RESET_CONNECTION), and Safe Persistent mysqli.
 """)
@@ -340,7 +340,7 @@ fi
     os.chmod(PKG_STAGE / 'DEBIAN/postinst', 0o755)
     (PKG_STAGE / 'DEBIAN/conffiles').write_text('/etc/php84-unified-v5/php.ini\n')
 
-    deb_path = PKG_OUT_DIR / 'php84-unified-v5_8.4.28-1_amd64.deb'
+    deb_path = PKG_OUT_DIR / 'php84-unified-v5_8.4.29-1_amd64.deb'
     subprocess.run(['dpkg-deb', '--build', '--root-owner-group', str(PKG_STAGE), str(deb_path)], check=True)
     shutil.rmtree(PKG_STAGE)
     info = subprocess.check_output(['dpkg-deb', '-I', str(deb_path)], text=True)
